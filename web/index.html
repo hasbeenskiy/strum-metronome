@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#e9eee9" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <title>Умный Блокнот-Метроном</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="stylesheet" href="styles.css?v=ux144" />
+</head>
+<body>
+  <!--
+    Эталон карточки-подсказки (hint-card). Копия для другого пункта меню:
+    .welcome-splash > .coach-card, заголовок .select-hint-title,
+    шаги .coach-row и li с одним data-hint-step (0…n),
+    номер шага — зелёный кружок li::before из data-n, не бейдж у схемы,
+    схема .coach-scheme (пилюля .coach-pills, доли .coach-beats, круги нажатия .tap-dot),
+    кнопки #…-back (со 2-го шага) и #…-ok («Далее», на последнем «Понятно»).
+    Логика — renderSelectStep / maybeSelectHint в js/app.js: флаг в localStorage
+    пишется только на «Понятно», режим меню к этому моменту уже включён.
+  -->
+  <div id="select-hint" class="welcome-splash hint-card" hidden>
+    <div class="welcome-card coach-card" role="dialog" aria-modal="true" aria-labelledby="select-hint-title">
+      <h2 id="select-hint-title" class="select-hint-title" data-i18n="selectHintTitle">Выделение</h2>
+      <div class="coach-scheme" aria-hidden="true">
+        <div class="coach-row" data-hint-step="0">
+          <span class="coach-pills"><b class="is-am tap-dot">Am</b></span>
+          <span class="coach-beats">
+            <i><b>1</b><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15 1 4h10Z"/></svg></i>
+            <i><b></b></i>
+            <i><b>2</b><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15 1 4h10Z"/></svg></i>
+            <i><b></b><svg class="is-up" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1 1 12h10Z"/></svg></i>
+          </span>
+        </div>
+        <div class="coach-row" data-hint-step="1" hidden>
+          <span class="coach-pills"><b class="is-am">Am</b><b class="is-next">F</b></span>
+          <span class="coach-beats">
+            <i><b>1</b><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15 1 4h10Z"/></svg></i>
+            <i><b></b></i>
+            <i class="tap-dot"><b>2</b><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15 1 4h10Z"/></svg></i>
+            <i><b></b><svg class="is-up" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1 1 12h10Z"/></svg></i>
+          </span>
+        </div>
+        <div class="coach-row" data-hint-step="2" hidden>
+          <span class="coach-pills"><b class="is-am is-dim">Am</b><b class="is-f">F</b></span>
+          <span class="coach-beats is-split">
+            <i><b>1</b><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15 1 4h10Z"/></svg></i>
+            <i><b></b></i>
+            <i><b>2</b><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 15 1 4h10Z"/></svg></i>
+            <i class="is-f tap-ember"><b></b><svg class="is-up" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1 1 12h10Z"/></svg></i>
+          </span>
+        </div>
+      </div>
+      <ol class="coach-steps" id="select-hint-text">
+        <li data-hint-step="0" data-n="1" data-i18n="selectHint1">Нажмите на аккорд</li>
+        <li data-hint-step="1" data-n="2" data-i18n="selectHint2" hidden>Нажмите на клетку, где он заканчивается</li>
+        <li data-hint-step="2" data-n="3" data-i18n="selectHint3" hidden>Следующий аккорд начнётся сразу за ним</li>
+      </ol>
+      <div class="coach-actions">
+        <button type="button" class="chip" id="select-hint-back" data-i18n="selectHintBack" hidden>Назад</button>
+        <button type="button" class="chip is-on" id="select-hint-ok" data-i18n="selectHintOk">Далее</button>
+      </div>
+    </div>
+  </div>
+  <div id="welcome-splash" class="welcome-splash" hidden>
+    <div class="welcome-card">
+      <h1>Умный Блокнот-Метроном — продвинутый метроном</h1>
+      <p>Редактор пустой: встроенных песен нет. Разборы хранятся только на этом устройстве. Если удалить приложение, данные сотрутся.</p>
+      <p>За то, что вы публикуете — картинки, видео, разборы — отвечаете вы.</p>
+      <button type="button" class="chip is-on" id="welcome-continue">Продолжить</button>
+    </div>
+  </div>
+  <noscript>
+    <div class="boot-banner">Включите JavaScript, чтобы пользоваться приложением.</div>
+  </noscript>
+  <div id="boot-error" class="boot-banner" hidden>
+    Не удалось загрузить скрипты. Откройте через локальный сервер
+    (<code>python -m http.server 5173</code> в папке <code>web</code>), а не как file:// —
+    браузер блокирует ES-модули с диска.
+  </div>
+  <div class="app">
+    <div id="silence-stage" class="silence-stage" hidden></div>
+    <header class="topbar status-strip" id="status-strip">
+      <input type="text" class="status-song" id="status-song" data-i18n-title="saveSongTitle" title="Название песни" maxlength="80" enterkeyhint="done" autocomplete="off" value="Без названия" />
+      <button type="button" class="status-chip status-save-btn" id="song-save-btn" data-i18n="save" data-i18n-title="saveSongTitle" title="Сохранить песню в ячейку">Сохранить</button>
+      <button type="button" class="status-chip" id="status-key">Key Am</button>
+      <button type="button" class="status-chip" id="status-tuning" data-i18n-title="tuning" title="Строй">EADGBE</button>
+      <button type="button" class="status-chip" id="status-capo" data-i18n-title="capoTapTitle" title="Тап +1 (7→0) · удержание −1">Capo 0</button>
+      <button type="button" class="status-chip status-bpm" id="status-bpm"><span class="bpm-num">100</span><span class="bpm-unit">BPM</span></button>
+      <span class="status-chip status-cue" id="status-tempo-next" hidden><span class="cue-bpm"></span><span class="cue-mid" data-i18n="cueIn">через</span><span class="cue-num"></span><span class="cue-unit"></span></span>
+      <span class="status-chip status-cue" id="status-silence-next" hidden><span class="cue-kind"></span><span class="cue-mid" data-i18n="cueIn">через</span><span class="cue-num"></span><span class="cue-unit"></span></span>
+      <div class="status-clicks">
+      <button type="button" class="status-icon-btn" id="strip-wholes-btn" hidden data-i18n-title="clickWholes" data-i18n-aria="clickWholes" title="Щелчки на каждый счёт" aria-label="Щелчки на каждый счёт" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
+          <circle cx="4.2" cy="12" r="1.7"/>
+          <circle cx="9.4" cy="12" r="1.7"/>
+          <circle cx="14.6" cy="12" r="1.7"/>
+          <circle cx="19.8" cy="12" r="1.7"/>
+        </svg>
+      </button>
+      <button type="button" class="status-icon-btn" id="strip-selected-btn" hidden data-i18n-title="clickSelected" data-i18n-aria="clickSelected" title="Щелчки на выделенные" aria-label="Щелчки на выделенные" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <rect x="2.2" y="7" width="3.2" height="10" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="7.6" y="7" width="3.2" height="10" rx="0.8" fill="currentColor"/>
+          <rect x="13" y="7" width="3.2" height="10" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="18.4" y="7" width="3.2" height="10" rx="0.8" fill="currentColor"/>
+        </svg>
+      </button>
+      <button type="button" class="status-icon-btn" id="strip-drums-btn" hidden data-i18n-title="drumDrawTitle" data-i18n-aria="drumTool" title="Рисовать бочку, малый и хай-хэт на сетке" aria-label="Барабаны" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="12" cy="8" rx="8" ry="3"/>
+          <path d="M4 8v7c0 1.7 3.6 3 8 3s8-1.3 8-3V8"/>
+          <path d="M9 11.2v6.6M15 11.2v6.6"/>
+        </svg>
+      </button>
+      </div>
+      <div class="status-actions">
+      <button type="button" class="status-icon-btn" id="expand-collapse-btn" hidden data-i18n-title="collapse" data-i18n-aria="collapse" title="Свернуть" aria-label="Свернуть">─</button>
+      <button type="button" class="status-icon-btn" id="strip-countin-btn" hidden data-i18n-title="countIn" data-i18n-aria="countIn" title="Подготовительный такт" aria-label="Подготовительный такт">①</button>
+      <button type="button" class="status-icon-btn" id="strip-fingering-btn" hidden data-i18n-title="fingering" data-i18n-aria="showFingering" title="Аппликатура" aria-label="Показать аппликатуру">▤</button>
+      <button type="button" class="status-icon-btn share-btn" id="share-btn" hidden data-i18n-title="share" data-i18n-aria="shareScheme" title="Поделиться" aria-label="Поделиться схемой" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.5v10"/>
+          <path d="M7.5 8 12 3.5 16.5 8"/>
+          <path d="M5.5 13.5v3.2A2.3 2.3 0 0 0 7.8 19h8.4a2.3 2.3 0 0 0 2.3-2.3v-3.2"/>
+        </svg>
+      </button>
+      <div id="share-menu" class="share-menu" hidden role="menu" data-i18n-aria="shareMenuAria" aria-label="Экспорт">
+        <button type="button" class="share-menu-item" role="menuitem" data-share="images" data-i18n="shareImages">Картинки</button>
+        <button type="button" class="share-menu-item" role="menuitem" data-share="video" data-i18n="videoTab">Видео</button>
+        <button type="button" class="share-menu-item" role="menuitem" data-share="audio" data-i18n="shareAudio">Аудио</button>
+      </div>
+      </div>
+      <button type="button" class="chip help-btn" id="help-btn">?</button>
+    </header>
+
+    <main>
+      <section id="panel-metro" class="panel is-visible">
+        <div class="metro-body">
+        <div class="tab-anchor">
+        <div class="app-tabs" role="tablist" data-i18n-aria="tabsAria" aria-label="Разделы">
+          <button type="button" class="app-tab" id="tab-tempo" data-tab="tempo" role="tab" aria-selected="false" data-i18n="tabTempo">Темп и тональность</button>
+          <button type="button" class="app-tab" id="tab-setup" data-tab="setup" role="tab" aria-selected="false" data-i18n="tabSetup">Строй</button>
+          <button type="button" class="app-tab" id="tab-rhythm" data-tab="rhythm" role="tab" aria-selected="false" data-i18n="tabRhythm">Ритм</button>
+          <button type="button" class="app-tab is-on" id="tab-songs" data-tab="songs" role="tab" aria-selected="true" data-i18n="tabSongs">Мои разборы</button>
+          <button type="button" class="app-tab" id="tab-settings" data-tab="settings" role="tab" aria-selected="false" data-i18n="tabSettings">Настройки</button>
+        </div>
+        <div class="tab-slot">
+        <div class="tab-popovers">
+        <div class="tab-panel card" id="panel-songs" data-tab-panel="songs" hidden>
+          <div id="songs-slots" class="songs-slots" data-i18n-aria="songsAria" aria-label="Мои разборы"></div>
+        </div>
+
+        <div class="tab-panel card metro-setup" id="panel-setup" data-tab-panel="setup" hidden>
+          <div id="metro-setup-body">
+            <div class="section-head">
+              <p class="section-title" data-i18n="capo">Капо</p>
+              <p class="section-meta" id="capo-label">без капо</p>
+            </div>
+            <div class="capo-row-wrap">
+              <div class="chip-row center" id="capo-row"></div>
+            </div>
+            <label class="toggle capo-keep-key" id="capo-keep-key">
+              <span id="capo-keep-key-label">Сохранить тональность</span>
+              <input type="checkbox" id="capo-keep-key-check" checked />
+            </label>
+            <p class="hint capo-translator" id="capo-translator" hidden></p>
+            <div class="chip-row center" id="capo-actions" hidden>
+              <button type="button" class="chip is-on" id="capo-to-shapes" data-i18n="underCapo" data-i18n-title="underCapoTitle" title="В сетке имена как зажимаете">Формы</button>
+              <button type="button" class="chip is-ghost" id="capo-to-sounding" data-i18n="sounding" data-i18n-title="soundingTitle" title="В сетке концертные имена">Звучание</button>
+            </div>
+            <p class="hint" id="no-capo-hint" hidden></p>
+            <div class="section-head">
+              <p class="section-title" data-i18n="tuning">Строй</p>
+              <p class="section-meta" id="tuning-notes">E-A-D-G-B-E</p>
+            </div>
+            <div class="chip-row" id="tuning-row"></div>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-rhythm" data-tab-panel="rhythm" hidden>
+          <div class="tap-rhythm-pad" id="tap-rhythm-pad">
+            <button type="button" class="tap-target" id="tap-rhythm-target" data-i18n-aria="targetAria" aria-label="Мишень">
+              <span class="tap-ring tap-ring-outer"></span>
+              <span class="tap-ring tap-ring-mid"></span>
+              <span class="tap-ring tap-ring-core"></span>
+            </button>
+            <div class="tap-rhythm-side">
+              <button type="button" class="chip" id="pattern-tap-rhythm" data-i18n="startMetronome">Начать простукивание ритма</button>
+              <label class="toggle tap-with-music" for="tap-with-music">
+                <span data-i18n="tapFirstClick">Считать тап первым кликом</span>
+                <input type="checkbox" id="tap-with-music" />
+              </label>
+              <p class="hint" id="rhythm-tap-hint" hidden></p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel card" id="panel-tempo" data-tab-panel="tempo" hidden>
+          <div class="bpm-block">
+            <button type="button" class="round-btn" id="bpm-minus" data-i18n-aria="slower" aria-label="Медленнее">−</button>
+            <div class="bpm-display">
+              <input id="bpm-value" class="bpm-value" type="text" inputmode="decimal" value="100" aria-label="BPM" />
+              <span id="tempo-name" class="tempo-name">andante</span>
+            </div>
+            <button type="button" class="round-btn" id="bpm-plus" data-i18n-aria="faster" aria-label="Быстрее">+</button>
+          </div>
+          <button type="button" class="btn-tap" id="bpm-tap">Tap BPM</button>
+          <p class="hint bpm-tap-hint" id="bpm-tap-hint" hidden></p>
+          <button type="button" class="chip is-ghost tempo-detail-btn" id="tempo-detail-btn" aria-expanded="false" aria-controls="tempo-detail" data-i18n="tempoFloat">Плавающий темп</button>
+          <div id="tempo-detail" hidden>
+            <p class="hint tempo-silence"><span data-i18n="tempoPlay">Играть</span> <input id="play-bars" type="number" min="0" max="32" value="0" /> <span data-i18n="tempoBarsThen">тактов, потом тишина</span> <input id="mute-bars" type="number" min="0" max="32" value="0" /><span data-i18n="tempoLoopZero">. По кругу. 0 — без пауз.</span></p>
+            <div class="tempo-silence-live" id="tempo-silence-live" hidden>
+              <p class="hint tempo-silence-line" id="tempo-silence-live-text"><span class="cue-kind"></span><span class="cue-mid" data-i18n="cueIn">через</span><span class="cue-num"></span><span class="cue-unit"></span></p>
+              <div class="silence-pips" id="tempo-silence-pips"></div>
+            </div>
+            <div class="chip-row center" id="tempo-shape-row">
+              <button type="button" class="chip is-on" data-tempo-shape="step" data-i18n="tempoSteps">Ступени</button>
+              <button type="button" class="chip is-ghost" data-tempo-shape="line" data-i18n="tempoLine">Прямая</button>
+            </div>
+            <canvas id="tempo-map" class="tempo-map" width="320" height="132" data-i18n-aria="tempoMapAria" aria-label="Карта темпа"></canvas>
+            <p class="hint tempo-map-hint" data-i18n="tempoMapHint">Нажатие на пустое — точка. Тащите точку. Удержание — удалить. Линия — Ступени или Прямая.</p>
+            <div class="chip-row center" id="tempo-point-list"></div>
+            <button type="button" class="chip is-ghost" id="tempo-clear-points" hidden data-i18n="tempoClearPoints">Убрать точки</button>
+            <button type="button" class="chip" id="tempo-even" hidden data-i18n="tempoEven">Один темп</button>
+          </div>
+          <div class="tempo-meters">
+            <div class="chip-row center" id="meter-row"></div>
+            <button type="button" class="chip is-ghost" id="meter-more" data-i18n-title="otherMeters" title="Другие размеры" aria-expanded="false">▾</button>
+            <div class="meter-picker" id="meter-picker" hidden></div>
+          </div>
+          <div class="key-head">
+            <div class="key-controls">
+              <button type="button" class="key-btn" id="metro-key" aria-expanded="false" data-i18n-title="pickKey" title="Выбрать тональность">Key Am</button>
+              <div class="key-help-row">
+                <button type="button" class="key-help-btn" id="key-help" data-i18n-title="keySig" data-i18n-aria="keySig" title="Знаки при ключе" aria-label="Знаки при ключе" aria-expanded="false">?</button>
+                <p class="key-sig-hint" id="key-sig-hint" hidden></p>
+              </div>
+            </div>
+            <button type="button" class="key-accidental-btn is-default" id="key-accidental" data-i18n-title="accidentalDefault" data-i18n-aria="accidentalDefault" title="Умолчание · нажмите для диезов" aria-label="Умолчание · нажмите для диезов">♯♭</button>
+            <div class="key-zone" id="key-zone">
+              <p class="key-meta" id="metro-key-meta"></p>
+            </div>
+          </div>
+          <div class="key-picker" id="key-picker" hidden></div>
+          <p class="hint" id="metro-sounding" hidden></p>
+        </div>
+
+        <div class="tab-panel card" id="panel-settings" data-tab-panel="settings" hidden>
+          <div class="toggles toggles-4">
+            <label class="toggle" for="click-wholes"><span data-i18n="clickWholes">Щелчки на каждый счёт</span><input type="checkbox" id="click-wholes" checked /></label>
+            <label class="toggle" for="click-selected"><span data-i18n="clickSelected">Щелчки на выделенные</span><input type="checkbox" id="click-selected" /></label>
+            <label class="toggle" for="show-romans"><span data-i18n="showRomans">Ступени (I–VII)</span><input type="checkbox" id="show-romans" /></label>
+            <label class="toggle" for="vibe-toggle"><span data-i18n="vibe">Вибрация на каждый счёт</span><input type="checkbox" id="vibe-toggle" /></label>
+            <label class="toggle" for="expand-keyboard"><span data-i18n="expandKeyboard">Аппликатура в полноэкранном режиме</span><input type="checkbox" id="expand-keyboard" /></label>
+            <label class="toggle" for="count-in"><span data-i18n="countInStart">Подготовительный такт при старте</span><input type="checkbox" id="count-in" checked /></label>
+            <label class="toggle" for="expand-on-start"><span data-i18n="expandOnStart">Полноэкранный режим при Старт</span><input type="checkbox" id="expand-on-start" checked /></label>
+            <label class="toggle" for="highlight-play-expand"><span data-i18n="highlightPlayExpand">Выделение аккорда в полноэкранном</span><input type="checkbox" id="highlight-play-expand" checked /></label>
+            <label class="toggle" for="show-all-chord-fills"><span data-i18n="showAllChordFills">Цвета всех аккордов (в полноэкранном режиме)</span><input type="checkbox" id="show-all-chord-fills" /></label>
+            <label class="toggle" for="accent-beat1"><span data-i18n="accentBeat1">Другой звук на 1-й счёт</span><input type="checkbox" id="accent-beat1" checked /></label>
+            <div class="toggle german-notation-toggle">
+              <span class="german-notation-label">
+                <label for="german-notation"><span data-i18n="germanNotation">Немецкая нотация</span></label>
+                <button type="button" class="german-notation-help" id="german-notation-help" aria-expanded="false" data-i18n-aria="germanNotationHelpAria" aria-label="Что такое немецкая нотация">?</button>
+              </span>
+              <input type="checkbox" id="german-notation" />
+            </div>
+            <label class="toggle" for="guitar-sound"><span data-i18n="guitarSound">Звук гитары</span><input type="checkbox" id="guitar-sound" /></label>
+            <label class="toggle" for="stroke-volume-fill"><span data-i18n="strokeVolumeFill">Громкость на стрелках</span><input type="checkbox" id="stroke-volume-fill" /></label>
+            <label class="toggle master-volume" for="master-volume">
+              <span data-i18n="masterVolume">Громкость</span>
+              <span id="master-volume-pct">100%</span>
+              <span class="master-volume-track">
+                <input id="master-volume" type="range" min="0" max="200" step="5" value="100" />
+                <button type="button" class="master-volume-mark" id="master-volume-100" title="100%" aria-label="100%"></button>
+              </span>
+            </label>
+          </div>
+          <div class="chip-row center" style="margin-top:10px;justify-content:flex-start;gap:8px;align-items:center">
+            <span class="hint" style="margin:0" data-i18n="tuningInHeader">Строй в шапке</span>
+            <button type="button" class="chip is-on" id="tuning-disp-name" data-tuning-disp="name">Standard</button>
+            <button type="button" class="chip is-ghost" id="tuning-disp-notes" data-tuning-disp="notes">EADGBE</button>
+          </div>
+          <div class="chip-row center" style="margin-top:10px;justify-content:flex-start;gap:8px;align-items:center">
+            <span class="hint" style="margin:0" data-i18n="language">Язык</span>
+            <button type="button" class="chip is-on" id="lang-ru" data-lang="ru" data-i18n="langRu">Русский</button>
+            <button type="button" class="chip is-ghost" id="lang-en" data-lang="en" data-i18n="langEn">English</button>
+          </div>
+          <div class="chip-row center" style="margin-top:10px;justify-content:flex-start;gap:8px;align-items:center">
+            <span class="hint" style="margin:0" data-i18n="soundPreset">Звук метронома</span>
+            <button type="button" class="chip is-on" id="sound-wood" data-sound="wood" data-i18n="soundWood">Дерево</button>
+            <button type="button" class="chip is-ghost" id="sound-digital" data-sound="digital" data-i18n="soundDigital">Электро</button>
+            <button type="button" class="chip is-ghost" id="sound-drums" data-sound="drums" data-i18n="soundDrums">Барабаны</button>
+            <button type="button" class="chip is-ghost" id="sound-voice-en" data-sound="voice_en" data-i18n="soundVoiceEn" hidden>Голос EN</button>
+            <button type="button" class="chip is-ghost" id="sound-voice-ru" data-sound="voice_ru" data-i18n="soundVoiceRu" hidden>Голос RU</button>
+          </div>
+          <div class="tap-latency" style="margin-top:8px">
+            <label for="tap-latency"><span data-i18n="tapLatency">Задержка тапа, мс</span></label>
+            <input id="tap-latency" type="number" inputmode="numeric" min="0" max="250" step="10" value="0" />
+            <button type="button" class="chip" id="tap-latency-cal" data-i18n="tapCalibrate">Калибровать</button>
+          </div>
+        </div>
+        </div>
+        </div>
+        </div>
+
+        <div class="stage-row">
+        <div class="card fingering-dock" id="fingering-dock">
+          <button type="button" class="fingering-dock-toggle" id="fingering-dock-toggle">
+            <span id="chord-flag-name" data-i18n="fingering">Аппликатура</span>
+            <span id="chord-flag-sounds" class="chord-sounds-as" hidden></span>
+            <span id="fingering-dock-chevron">▴</span>
+          </button>
+          <div class="fingering-dock-body" id="fingering-dock-body" hidden>
+            <canvas id="chord-flag-diag" width="78" height="112" data-i18n-aria="fingering" aria-label="Аппликатура"></canvas>
+            <div class="chip-row fingering-shape-row" id="fingering-shape-row" hidden></div>
+            <button type="button" class="chip" id="chord-flag-edit" data-i18n="editScheme" data-i18n-title="editSchemeTitle" title="Править аппликатуру">✎ схема</button>
+          </div>
+        </div>
+
+        <div class="card grid-card">
+          <p class="hint grid-corner-hint" id="grid-corner-hint" hidden></p>
+          <div class="chip-row center" id="pattern-actions">
+            <button type="button" class="chip" id="pattern-clear" data-i18n-title="clearStrokes" title="Очистить удары">∅</button>
+            <button type="button" class="chip is-on" id="pattern-alternate" data-i18n-title="altStrokesTitle" title="Вкл — вниз и вверх, выкл — только вниз">↓↑</button>
+            <button type="button" class="chip" id="subdiv-cycle" data-i18n-title="subdivTitle" title="Длительность доли: четверти → восьмые → шестнадцатые → 32-е">♪</button>
+            <button type="button" class="chip is-ghost" id="pattern-per-bar" data-i18n="perBar" data-i18n-title="perBarTitle" title="Убрать одинаковый ритм — стрелки свои на каждом такте">Разный бой</button>
+            <button type="button" class="chip is-on" id="strum-edit-strokes" data-i18n="strokes" data-i18n-title="strokesTitle" title="Тап по клетке меняет удар">Удары</button>
+            <button type="button" class="chip is-ghost" id="strum-select-chord" data-i18n="selectChord" data-i18n-title="selectChordTitle" title="Тап по аккорду выделяет его">Выделить</button>
+            <button type="button" class="chip" id="add-chord-always" data-i18n="newBar" data-i18n-title="newBarTitle" title="Добавить пустой такт">Новый такт</button>
+            <button type="button" class="chip" id="chord-delete" data-i18n="delete" data-i18n-title="deleteChordTitle" title="Убрать выбранный аккорд из схемы целиком">Удалить</button>
+            <button type="button" class="chip is-ghost" id="strum-expand-btn" data-i18n="expandGrid" data-i18n-title="expandGridTitle" title="Развернуть окно сетки">Развернуть</button>
+          </div>
+          <div class="strum-scroll" id="strum-scroll">
+            <canvas id="strum" width="900" height="240" data-i18n-aria="strumAria" aria-label="Сетка боя"></canvas>
+          </div>
+          <div class="add-chord-dock" id="add-chord-dock">
+            <button type="button" class="add-chord-toggle" id="add-chord-toggle" aria-expanded="false">
+              <span data-i18n="addChord">Добавить аккорд</span>
+              <span id="add-chord-chevron">▸</span>
+            </button>
+            <div id="add-chord-body" hidden>
+              <div class="add-chord-row">
+                <button type="button" class="btn-add-chord" id="add-chord-below" data-i18n-title="addChordBelow" title="Добавить аккорд снизу">+</button>
+                <div class="add-chord-pick">
+                  <div class="manual-chord-row">
+                    <input id="manual-chord-input" class="manual-chord-input" type="text" maxlength="18"
+                           placeholder="Am…" autocomplete="off" spellcheck="false"
+                           inputmode="text" enterkeyhint="done" />
+                    <button type="button" class="chip" id="manual-chord-form" data-i18n="form" data-i18n-title="formTitle" title="Формы аккорда">форма</button>
+                    <button type="button" class="chip" id="manual-chord-add">OK</button>
+                    <button type="button" class="chip is-ghost" id="manual-chord-edit" hidden>OK</button>
+                    <button type="button" class="chip is-ghost" id="add-chord-cancel" data-i18n="cancel">Отмена</button>
+                  </div>
+                  <div class="chip-row" id="metro-ranked-row" hidden></div>
+                  <div class="chip-row fingering-form-row" id="metro-form-row" hidden></div>
+                  <p class="hint" id="manual-chord-hint" hidden></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        </div>
+
+        <div id="grid-chords-row" hidden></div>
+
+        <div class="card" id="fingering-editor" hidden>
+          <div class="section-head">
+            <p class="section-title" id="fingering-title" data-i18n="fingering">Аппликатура</p>
+          </div>
+          <div class="manual-chord-row" style="gap:6px;flex-wrap:wrap">
+            <label class="hint" style="margin:0" data-i18n="chordName">Аккорд</label>
+            <input id="fingering-chord-name" class="manual-chord-input" type="text" inputmode="text" placeholder="Am" style="flex:1 1 4.5rem;min-width:4rem" autocomplete="off" />
+            <button type="button" class="chip" id="fingering-to-grid" data-i18n="toGrid" data-i18n-title="toGridTitle" title="Поставить аккорд в сетку">В сетку</button>
+          </div>
+          <div class="manual-chord-row" style="gap:6px;flex-wrap:wrap">
+            <label class="hint" style="margin:0" data-i18n="shapeLabel">Название</label>
+            <input id="fingering-shape-label" class="manual-chord-input" type="text" inputmode="text" placeholder="1" style="flex:1 1 4.5rem;min-width:4rem" maxlength="24" autocomplete="off" title="Подпись формы (1, 3, откр., своя…)" />
+            <label class="hint" style="margin:0" data-i18n="baseFret">Базовый лад</label>
+            <input id="fingering-base" class="manual-chord-input" type="number" min="1" max="24" value="1" style="flex:0 0 3.5rem" />
+          </div>
+          <p class="hint" id="fingering-capo-hint" hidden style="text-align:left;margin:2px 0"></p>
+          <p class="hint" style="text-align:left;margin:4px 0" data-i18n="fingeringEditHint">Тап по ладу — палец · ещё раз — снять · над порожком — ○ / ×</p>
+          <div class="fingering-chart-col">
+            <canvas id="fingering-edit-diag" class="fingering-edit-diag" width="160" height="220" data-i18n-aria="fingeringEditAria" aria-label="Редактор аппликатуры"></canvas>
+            <button type="button" class="chip is-ghost" id="fingering-close" data-i18n="close">Закрыть</button>
+          </div>
+          <div class="chip-row" id="fingering-strings" hidden></div>
+          <div class="chip-row center" style="margin-top:6px">
+            <button type="button" class="chip" id="fingering-save" data-i18n="saveFingering">Сохранить</button>
+            <button type="button" class="chip is-ghost" id="fingering-clear" data-i18n="deleteFingering">Удалить</button>
+          </div>
+        </div>
+
+        </div>
+        <div class="metro-footer">
+          <p class="status play-status" id="metro-status" data-i18n="ready">Готов</p>
+          <button type="button" id="start-stop" class="btn-primary btn-block btn-play" data-i18n="start">▶ Старт</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="tap-overlay" class="tap-overlay" hidden>
+    <div class="tap-overlay-inner">
+      <div class="tap-overlay-bar">
+        <p class="section-title" id="tap-overlay-title">Tap</p>
+        <button type="button" class="chip" id="tap-overlay-close" data-i18n="close">Закрыть</button>
+      </div>
+      <p class="hint" id="tap-overlay-hint" data-i18n="tapOverlayHint">Тапайте по мишени</p>
+      <div class="tap-beats" id="tap-beats" hidden></div>
+      <button type="button" class="tap-target tap-target-bpm" id="tap-target" data-i18n-aria="tapTargetBpm" aria-label="Мишень темпа">
+        <span class="tap-bpm-mark">BPM</span>
+      </button>
+      <p class="tap-overlay-value" id="tap-overlay-value"></p>
+    </div>
+  </div>
+
+  <div id="help-overlay" class="tap-overlay help-overlay" hidden>
+    <div class="tap-overlay-inner help-inner">
+      <div class="tap-overlay-bar">
+        <p class="section-title" data-i18n="help">Справка</p>
+        <button type="button" class="chip" id="help-close" data-i18n="close">Закрыть</button>
+      </div>
+      <div class="help-tabs" role="tablist" data-i18n-aria="helpTabsAria" aria-label="Разделы справки">
+        <button type="button" class="chip help-tab is-on" role="tab" id="help-tab-start" data-help-tab="start" aria-selected="true" data-i18n="helpStart">С чего начать</button>
+        <button type="button" class="chip help-tab" role="tab" id="help-tab-about" data-help-tab="about" aria-selected="false" data-i18n="helpAbout">О проекте</button>
+      </div>
+      <div id="help-body-start" class="help-body" role="tabpanel" data-help-panel="start"></div>
+      <div id="help-body-about" class="help-body" role="tabpanel" data-help-panel="about" hidden></div>
+    </div>
+  </div>
+
+  <div id="chords-overlay" class="chords-overlay" hidden>
+    <div class="chords-overlay-inner">
+      <div class="chords-overlay-bar">
+        <p class="section-title" data-i18n="allChords">Все аккорды</p>
+        <button type="button" class="chip" id="chords-overlay-close" data-i18n="close">Закрыть</button>
+      </div>
+      <div id="chords-overlay-grid" class="chords-overlay-grid"></div>
+    </div>
+  </div>
+
+  <div id="stroke-opt-menu" class="stroke-opt-menu" hidden role="menu" data-i18n-aria="strokeOptsAria" aria-label="Опции удара">
+    <button type="button" class="stroke-opt-item" data-stroke-opt="mute" role="menuitem" data-i18n="mute">× Глушение</button>
+    <button type="button" class="stroke-opt-item" data-stroke-opt="pm" role="menuitem" data-i18n="strokePm">Приглушение</button>
+    <button type="button" class="stroke-opt-item" data-stroke-opt="grace" role="menuitem" data-i18n="strokeGrace">↓↑ пара</button>
+    <button type="button" class="stroke-opt-item" data-stroke-opt="wave" role="menuitem" data-i18n="strokeWave">〰 волна</button>
+    <button type="button" class="stroke-opt-item" data-stroke-opt="flip" role="menuitem" data-i18n="flipDir">↕ Поменять направление</button>
+    <button type="button" class="stroke-opt-item" data-stroke-opt="volume" role="menuitem" data-i18n="strokeVolume">Громкость</button>
+    <div class="stroke-vol" id="stroke-vol" hidden>
+      <div class="stroke-vol-slot">
+        <input id="stroke-vol-range" type="range" min="0" max="100" step="1" value="80" aria-label="Громкость" />
+      </div>
+      <span id="stroke-vol-value">80</span>
+    </div>
+  </div>
+
+  <div id="chord-hold-menu" class="stroke-opt-menu" hidden role="menu" data-i18n-aria="chordHoldAria" aria-label="Действия с аккордом">
+    <button type="button" class="stroke-opt-item" data-chord-hold="copy" role="menuitem" data-i18n="chordHoldCopy">Копировать</button>
+    <button type="button" class="stroke-opt-item" data-chord-hold="paste" role="menuitem" data-i18n="chordHoldPaste">Вставить с заменой</button>
+    <button type="button" class="stroke-opt-item" data-chord-hold="up" role="menuitem" data-i18n="chordHoldUp">Переместить выше</button>
+    <button type="button" class="stroke-opt-item" data-chord-hold="down" role="menuitem" data-i18n="chordHoldDown">Переместить ниже</button>
+    <button type="button" class="stroke-opt-item" data-chord-hold="clear" role="menuitem" data-i18n="chordHoldClear">Очистить</button>
+  </div>
+
+  <div id="app-toast" class="app-toast" hidden role="status" aria-live="polite"></div>
+
+  <div id="drum-hint" class="app-dialog" hidden>
+    <div class="app-dialog-card" role="dialog" aria-modal="true" aria-labelledby="drum-hint-title">
+      <p class="app-dialog-title" id="drum-hint-title">Наушники или колонка</p>
+      <p class="app-dialog-hint" id="drum-hint-text">Для барабанов лучше наушники или колонка. Динамик телефона не берёт низ бочки.</p>
+      <label class="drum-hint-check">
+        <input type="checkbox" id="drum-hint-hide">
+        <span id="drum-hint-hide-label">Больше не показывать</span>
+      </label>
+      <p class="app-dialog-action-wrap">
+        <button type="button" class="app-dialog-action" id="drum-hint-ok">Понятно</button>
+      </p>
+    </div>
+  </div>
+
+  <div id="app-dialog" class="app-dialog" hidden>
+    <div class="app-dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="app-dialog-title">
+      <p class="app-dialog-title" id="app-dialog-title">Метроном играет</p>
+      <p class="app-dialog-hint" id="app-dialog-hint">Чтобы выйти, нажмите именно эту фразу:</p>
+      <p class="app-dialog-action-wrap">
+        <button type="button" class="app-dialog-action" id="app-dialog-ok">Остановить и выйти</button>
+      </p>
+      <button type="button" class="app-dialog-cancel" id="app-dialog-cancel" data-i18n="cancel">Отмена</button>
+    </div>
+  </div>
+
+  <div id="song-slot-picker" class="app-dialog" hidden>
+    <div class="app-dialog-card song-slot-picker-card" role="dialog" aria-modal="true" aria-labelledby="song-slot-picker-title">
+      <p class="app-dialog-title" id="song-slot-picker-title" data-i18n="saveToSlot">Сохранить в ячейку</p>
+      <p class="app-dialog-hint" id="song-slot-picker-hint" data-i18n="saveToSlotHint">Черновик запишется в выбранную ячейку.</p>
+      <div id="song-slot-picker-list" class="song-slot-picker-list" role="listbox" data-i18n-aria="slotsAria" aria-label="Ячейки"></div>
+      <button type="button" class="app-dialog-cancel" id="song-slot-picker-cancel" data-i18n="cancel">Отмена</button>
+    </div>
+  </div>
+
+  <div id="count-in-overlay" class="count-in-overlay" hidden aria-live="assertive">
+    <p class="count-in-label" id="count-in-label">3</p>
+  </div>
+
+  <div id="logo-egg" hidden>
+    <svg viewBox="0 0 1024 605" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="logo-weak-g" x1="0" y1="0" x2="1" y2="0.35">
+          <stop offset="0" stop-color="#8eb49d" />
+          <stop offset="0.42" stop-color="#b7cbb8" />
+          <stop offset="0.78" stop-color="#d5dece" />
+          <stop offset="1" stop-color="#e7ebe0" stop-opacity="0.35" />
+        </linearGradient>
+        <linearGradient id="logo-strong-g" x1="0" y1="0.15" x2="1" y2="0.85">
+          <stop offset="0" stop-color="#174e3e" />
+          <stop offset="0.38" stop-color="#2f6b55" />
+          <stop offset="0.68" stop-color="#5d947c" />
+          <stop offset="1" stop-color="#9fc0ae" />
+        </linearGradient>
+      </defs>
+      <path class="logo-weak" fill="url(#logo-weak-g)" d="M0,26 C170,58 340,112 510,186 C690,266 850,390 1024,530 L1024,392 C860,286 690,186 500,112 C300,40 140,78 0,168 Z" />
+      <path class="logo-strong" fill="url(#logo-strong-g)" d="M0,605 L0,224 C150,236 300,268 450,328 C610,394 760,490 1024,620 L1024,605 Z" />
+      <path fill="none" stroke="#3d7560" stroke-width="1.6" stroke-linecap="round" d="M0,22 C190,58 390,128 590,230 C750,314 900,430 1040,560" />
+    </svg>
+  </div>
+
+  <script type="module" src="js/app.js?v=ux146"></script>
+  <script>
+    window.setTimeout(function () {
+      if (window.__metroReady) return;
+      var el = document.getElementById("boot-error");
+      if (el) el.hidden = false;
+    }, 1200);
+  </script>
+</body>
+</html>

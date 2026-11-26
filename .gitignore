@@ -1,0 +1,126 @@
+# ============================================================
+# Offline Metronome — что НЕ публикуем
+# В репозитории только: web/, bats/ (скрипты), metronome-android/,
+# README.md, LICENSE, КАК_СОБРАТЬ_APK_WINDOWS.txt, .gitignore
+# ============================================================
+
+# --- СЕКРЕТЫ: никогда, ни при каких условиях ---
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# --- Локальные настройки сборочной машины ---
+local.properties
+
+# --- Артефакты сборки Android ---
+.gradle/
+**/build/
+metronome-android/.gradle/
+metronome-android/build/
+metronome-android/app/build/
+metronome-android/captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# --- Зависимости ---
+metronome-android/node_modules/
+metronome-android/.npm-cache/
+.npm-cache/
+node_modules/
+
+# --- КОРЕНЬ: только README + LICENSE + гайд по APK ---
+/*.txt
+/*.md
+/*.py
+/*.js
+/*.JPG
+/*.jpg
+/*.png
+/*.xlsx
+/*.wav
+*.reapeaks
+!README.md
+!LICENSE
+!КАК_СОБРАТЬ_APK_WINDOWS.txt
+
+# --- Локальные заметки / бэкап одноразовых скриптов ---
+NOTES-PRIVATE.md
+_dev-scripts-backup.md
+_dev-scripts-backup.zip
+_dev-scripts-backup-stage/
+
+# --- Временные / одноразовые проверки ---
+_analyze_*
+tmp/
+tmp_*
+_local_rollback/
+*.bak
+**/*.check.mjs
+**/_audit-*.mjs
+**/_*-check.mjs
+**/_anatomy-once.js
+
+# --- Не публикуем эти папки целиком ---
+docs/
+articles/
+graphics/
+fx-tooken/
+/Правка гайд/
+scripts/
+tools/
+prompts/
+export/
+guitar-take/
+peaks/
+_wavgen/
+free-build/
+build-free.js
+
+# --- Рабочие копии ---
+web/backup/
+
+# --- Служебное внутри web (не нужно для запуска/APK) ---
+web/scripts/
+web/string-hz.txt
+
+# --- Готовые архивы ---
+*.zip
+
+# --- Рабочие файлы дизайна ---
+*.pdn
+
+# --- Служебное ОС и IDE ---
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+# --- Голосовые сэмплы: только локально ---
+# Папки и README остаются (через .gitkeep), звук не уходит в паблик.
+web/audio/**/*.webm
+web/audio/**/*.opus
+web/audio/**/*.mp3
+web/audio/**/*.wav
+web/audio/**/*.m4a
+web/audio/**/*.ogg
+metronome-android/app/src/main/assets/www/audio/**/*.webm
+metronome-android/app/src/main/assets/www/audio/**/*.opus
+metronome-android/app/src/main/assets/www/audio/**/*.mp3
+metronome-android/app/src/main/assets/www/audio/**/*.wav
+metronome-android/app/src/main/assets/www/audio/**/*.m4a
+metronome-android/app/src/main/assets/www/audio/**/*.ogg
+
+# --- FFmpeg: скачивается make-overlay.bat, в репозиторий не идёт ---
+bats/ffmpeg.exe
+**/ffmpeg.exe
+bats/temp_ff_*/
+bats/ffmpeg-release-essentials.zip
+bats/ffmpeg-release-essentials.zip.sha256
+bats/overlay-log.txt

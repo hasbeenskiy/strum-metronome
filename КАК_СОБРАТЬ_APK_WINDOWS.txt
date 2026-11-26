@@ -1,0 +1,181 @@
+Сборка релизного APK на Windows
+================================
+
+Нужны: JDK 17, Android SDK, PowerShell. Gradle wrapper лежит в metronome-android\.
+
+
+---------------------------------------------------------------------------
+ЧТО НУЖНО
+---------------------------------------------------------------------------
+
+  • JDK 17 и переменная JAVA_HOME
+  • Android SDK (Android Studio или command-line tools)
+  • Gradle wrapper — metronome-android\gradlew.bat
+
+Проверить JDK:
+
+  & "$env:JAVA_HOME\bin\java.exe" -version
+
+Должно вывести версию 17.
+
+
+---------------------------------------------------------------------------
+ШАГ 1. Ключ подписи (делается ОДИН раз)
+---------------------------------------------------------------------------
+
+Из корня проекта:
+
+  Set-Location <путь-к-репозиторию>
+
+  & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v `
+    -keystore release-key.jks `
+    -alias metronome `
+    -keyalg RSA -keysize 4096 -validity 36500 `
+    -storetype PKCS12
+
+Вопросы:
+  • пароль хранилища — придумайте и ЗАПИШИТЕ;
+  • «What is your first and last name?» и дальше — можно жать Enter;
+  • подтверждение — yes;
+  • пароль для алиаса — Enter (совпадёт с паролем хранилища).
+
+Проверка:
+
+  & "$env:JAVA_HOME\bin\keytool.exe" -list -v -keystore release-key.jks -alias metronome
+
+СОХРАНИТЕ НАВСЕГДА: файл release-key.jks, пароль, алиас «metronome».
+Потеря = невозможно выпустить обновление.
+
+ВАЖНО: release-key.jks уже в .gitignore — в репозиторий не попадёт.
+
+
+---------------------------------------------------------------------------
+ШАГ 2. Файл с паролями
+---------------------------------------------------------------------------
+
+Создайте metronome-android\keystore.properties со своим паролем:
+
+  storeFile=../release-key.jks
+  storePassword=ВАШ_ПАРОЛЬ
+  keyAlias=metronome
+  keyPassword=ВАШ_ПАРОЛЬ
+
+Путь ../release-key.jks — от папки metronome-android к ключу в корне.
+
+Файл уже в .gitignore. Никому не передавайте.
+
+
+---------------------------------------------------------------------------
+ШАГ 3. Android SDK (local.properties)
+---------------------------------------------------------------------------
+
+Создайте metronome-android\local.properties (в git не попадает):
+
+  sdk.dir=C\:\\Users\\ВАШ_ПОЛЬЗОВАТЕЛЬ\\AppData\\Local\\Android\\Sdk
+
+Подставьте свой путь к SDK.
+
+
+---------------------------------------------------------------------------
+ШАГ 4. Обновить интерфейс в APK
+---------------------------------------------------------------------------
+
+Каждый раз, когда меняли что-то в web\:
+
+  .\metronome-android\sync-web-assets.ps1
+
+Скрипт копирует web\ -> metronome-android\app\src\main\assets\www\
+и убирает CDN-шрифты.
+
+Если web\ не менялся — шаг можно пропустить.
+
+
+---------------------------------------------------------------------------
+ШАГ 5. Сборка (единый assembleRelease)
+---------------------------------------------------------------------------
+
+Один applicationId и один ключ подписи — обновления ставятся друг поверх друга
+(GitHub sideload, Colab, RuStore — один и тот же release APK).
+
+  Set-Location <путь-к-репозиторию>\metronome-android
+
+  .\gradlew.bat assembleRelease
+
+Первая сборка качает зависимости 2-5 минут. Дальше быстрее.
+
+Результат:
+
+  metronome-android\app\build\outputs\apk\release\app-release.apk
+
+
+---------------------------------------------------------------------------
+ШАГ 6. Проверка подписи (обязательно!)
+---------------------------------------------------------------------------
+
+  & "$env:JAVA_HOME\bin\keytool.exe" -printcert -jarfile `
+    "app\build\outputs\apk\release\app-release.apk"
+
+В выводе строка Owner:.
+
+  ✅ Owner: CN=..., OU=..., O=...      — ваш ключ, всё верно
+  ❌ Owner: CN=Android Debug           — keystore.properties не подхватился
+
+Если видите Android Debug — проверьте:
+  • файл лежит в metronome-android\keystore.properties (не в app\);
+  • в нём нет лишних пробелов и BOM;
+  • storeFile указывает на существующий .jks;
+  • затем соберите заново с флагом:
+      .\gradlew.bat clean assembleRelease
+
+
+---------------------------------------------------------------------------
+ОШИБКИ И РЕШЕНИЯ
+---------------------------------------------------------------------------
+
+«JAVA_HOME is not set»
+  → задать переменную: System Properties -> Environment Variables,
+    или на сессию: $env:JAVA_HOME = "C:\Program Files\Java\jdk-17"
+    (подставьте свой путь к JDK 17)
+
+«SDK location not found»
+  → создать metronome-android\local.properties с sdk.dir=...
+
+«Keystore was tampered with, or password was incorrect»
+  → неверный пароль в keystore.properties.
+
+«App not installed» на телефоне при обновлении
+  → APK подписан другим ключом. Удалите старую версию ИЛИ соберите тем же .jks,
+    каким подписывали предыдущую.
+
+Сборка падает на подписи
+  → нет keystore.properties, неверный пароль или alias.
+
+
+---------------------------------------------------------------------------
+ПУБЛИКАЦИЯ (когда понадобится)
+---------------------------------------------------------------------------
+
+applicationId уже задан в metronome-android\app\build.gradle:
+
+  applicationId 'io.github.hasbeenskiy.strum_metronome'
+
+После первой публикации в магазин менять его НЕЛЬЗЯ.
+
+Каждый новый релиз:
+  versionCode 1 -> 2 -> 3 ...   (обязательно больше предыдущего)
+  versionName '1.0.0' -> '1.0.1'
+
+Примечание: AGP namespace / Java-пакет могут оставаться
+com.example.offlinemetronome — на applicationId в сторе это не влияет.
+
+
+---------------------------------------------------------------------------
+ШПАРГАЛКА
+---------------------------------------------------------------------------
+
+ключ один раз -> keystore.properties -> local.properties -> sync-web-assets.ps1
+  -> cd metronome-android
+  -> .\gradlew.bat assembleRelease
+  -> keytool -printcert -jarfile ...app-release.apk
+
+Постоянство ключа важнее скорости сборки.

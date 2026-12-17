@@ -1,4 +1,4 @@
-# Deploy only the web/ folder to GitHub Pages (not the repo root).
+# Site root is the gallery (docs/). The metronome is published at /app/.
 # After first push: Settings → Pages → Source: GitHub Actions.
 name: Deploy web to GitHub Pages
 
@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      - "docs/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -32,10 +33,17 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
-      - name: Upload web/
+      - name: Assemble site
+        run: |
+          rm -rf _site
+          mkdir -p _site/app
+          cp -a docs/. _site/
+          rm -f _site/preview.html
+          cp -a web/. _site/app/
+      - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

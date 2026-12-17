@@ -28,7 +28,7 @@ No account or cloud service required. Your data stays on your device.
 
 **Web**
 
-[Open the app in the browser](https://hasbeenskiy.github.io/strum-metronome/)
+[Open the app in the browser](https://hasbeenskiy.github.io/strum-metronome/app/)
 
 **Android**
 

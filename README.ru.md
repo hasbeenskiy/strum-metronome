@@ -28,7 +28,7 @@
 
 **Веб-версия**
 
-[Открыть приложение в браузере](https://hasbeenskiy.github.io/strum-metronome/)
+[Открыть приложение в браузере](https://hasbeenskiy.github.io/strum-metronome/app/)
 
 **Android**
 

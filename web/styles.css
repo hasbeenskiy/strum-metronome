@@ -2194,7 +2194,6 @@ main {
   justify-content: center;
   padding: 20px;
   background: rgba(18, 22, 20, 0.55);
-  backdrop-filter: blur(2px);
 }
 
 .app-dialog[hidden] {
@@ -3565,9 +3564,11 @@ main {
   position: fixed;
   inset: 0;
   z-index: 80;
-  display: grid;
-  place-items: center;
-  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
   background: rgba(20, 24, 22, 0.55);
 }
 
@@ -3575,18 +3576,28 @@ main {
 
 .welcome-card {
   max-width: 420px;
+  max-height: 100%;
+  overflow: auto;
   background: var(--surface-solid);
   color: var(--ink);
   border-radius: 16px;
-  padding: 20px 18px;
+  padding: 16px 18px;
   box-shadow: var(--shadow);
 }
 
 .welcome-card h1 {
   font-family: var(--display);
-  font-size: 28px;
+  font-size: clamp(20px, 5vh, 28px);
   font-weight: 400;
   margin: 0 0 10px;
+}
+
+#welcome-continue {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 4px;
+  box-shadow: 0 0 0 10px var(--surface-solid);
 }
 
 .welcome-card p { margin: 0 0 10px; line-height: 1.4; }

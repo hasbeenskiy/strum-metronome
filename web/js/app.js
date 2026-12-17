@@ -2552,6 +2552,31 @@ function closeSongSlotPicker(result = null) {
   return false;
 }
 
+/** Click от жеста, который открыл окно, приходит без pointerdown по самому окну — его пропускаем.
+ *  Следующий тап начинается уже на окне и закрывает сразу. detail === 0 — клавиатура
+ *  и программный element.click(); таких вызовов на кнопках этих окон нет.
+ *  accept() без события не пропускает действие. */
+function armDialogOnOwnGesture(dlg) {
+  let fromHere = false;
+  const onPtr = () => { fromHere = true; };
+  const accept = (e) => !!e && (fromHere || e.detail === 0);
+  const onClickCapture = (e) => {
+    if (accept(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  };
+  dlg.addEventListener("pointerdown", onPtr, true);
+  dlg.addEventListener("click", onClickCapture, true);
+  return {
+    accept,
+    unbind() {
+      dlg.removeEventListener("pointerdown", onPtr, true);
+      dlg.removeEventListener("click", onClickCapture, true);
+    },
+  };
+}
+
 /**
  * Пикер ячейки для записи черновика.
  * @returns {Promise<number|null>} индекс 0..N-1 или null при отмене
@@ -2570,12 +2595,11 @@ function showSongSlotPicker() {
       songSlotPickerDone(null);
     }
     let settled = false;
-    let armed = false;
-    const armTimer = setTimeout(() => { armed = true; }, 280);
+    const gesture = armDialogOnOwnGesture(dlg);
     const done = (val) => {
       if (settled) return;
       settled = true;
-      clearTimeout(armTimer);
+      gesture.unbind();
       songSlotPickerDone = null;
       dlg.hidden = true;
       dlg.onclick = null;
@@ -2586,7 +2610,7 @@ function showSongSlotPicker() {
     songSlotPickerDone = done;
     const onCancel = (e) => {
       e.stopPropagation();
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       done(null);
     };
 
@@ -2627,8 +2651,8 @@ function showSongSlotPicker() {
         badge.textContent = t("overwrite");
         btn.appendChild(badge);
       }
-      btn.addEventListener("click", () => {
-        if (!armed) return;
+      btn.addEventListener("click", (e) => {
+        if (!gesture.accept(e)) return;
         done(i);
       });
       list.appendChild(btn);
@@ -2636,7 +2660,7 @@ function showSongSlotPicker() {
     dlg.hidden = false;
     cancel.addEventListener("click", onCancel);
     dlg.onclick = (e) => {
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       if (e.target === dlg) done(null);
     };
   });
@@ -4356,10 +4380,9 @@ function showAppDialog({ title, hint, actionLabel, showCancel = true, secondaryL
     if (hasSecondary) secondary.textContent = secondaryLabel;
     dlg.hidden = false;
     // Не закрывать тем же жестом, которым открыли (pointerup/click «пробивает» фон)
-    let armed = false;
-    const armTimer = setTimeout(() => { armed = true; }, 280);
+    const gesture = armDialogOnOwnGesture(dlg);
     const done = (val) => {
-      clearTimeout(armTimer);
+      gesture.unbind();
       dlg.hidden = true;
       dlg.onclick = null;
       ok.removeEventListener("click", onOk);
@@ -4370,24 +4393,24 @@ function showAppDialog({ title, hint, actionLabel, showCancel = true, secondaryL
     };
     const onOk = (e) => {
       e.stopPropagation();
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       done(true);
     };
     const onCancel = (e) => {
       e.stopPropagation();
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       done(false);
     };
     const onSecondary = (e) => {
       e.stopPropagation();
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       done("discard");
     };
     ok.addEventListener("click", onOk);
     cancel.addEventListener("click", onCancel);
     if (hasSecondary) secondary.addEventListener("click", onSecondary);
     dlg.onclick = (e) => {
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       if (e.target === dlg) done(false);
     };
   });
@@ -8171,10 +8194,9 @@ function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false, s
       cancel.textContent = t("cancel");
     }
     dlg.hidden = false;
-    let armed = false;
-    const armTimer = setTimeout(() => { armed = true; }, 280);
+    const gesture = armDialogOnOwnGesture(dlg);
     const finish = (confirmed) => {
-      clearTimeout(armTimer);
+      gesture.unbind();
       closeDrumHint = null;
       // Без галочки / без OK ключ не трогаем — плашка снова появится.
       if (confirmed && hide?.checked && storageKey) store.save(storageKey, true);
@@ -8188,7 +8210,7 @@ function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false, s
     closeDrumHint = () => finish(false);
     const onOk = (e) => {
       e.stopPropagation();
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       if (unlockAudio) {
         // Жест «ОК» — последний перед счётом. Заново открываем выход здесь,
         // пока WebView ещё считает это действием пользователя.
@@ -8198,14 +8220,14 @@ function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false, s
     };
     const onCancel = (e) => {
       e.stopPropagation();
-      if (!armed) return;
+      if (!gesture.accept(e)) return;
       finish(false);
     };
     ok.addEventListener("click", onOk);
     if (showCancel && cancel) cancel.addEventListener("click", onCancel);
     if (showCancel) {
       dlg.onclick = (e) => {
-        if (!armed) return;
+        if (!gesture.accept(e)) return;
         if (e.target === dlg) finish(false);
       };
     }

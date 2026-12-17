@@ -1,12 +1,14 @@
 @echo off
 setlocal DisableDelayedExpansion
+chcp 65001 >nul
+
 set "LOG=%~dp0overlay-log.txt"
-echo ---- %date% %time% > "%LOG%"
+> "%LOG%" echo ---- %date% %time%
 
 if "%~1"=="" (
     echo Перетащите файл *-color_время.mp4 на этот скрипт.
     echo Не запускайте его двойным щелчком.
-    echo Перетащите color-файл на скрипт.>> "%LOG%"
+    >> "%LOG%" echo Ошибка: скрипт запущен без входного файла.
     pause
     exit /b 1
 )
@@ -14,8 +16,9 @@ if "%~1"=="" (
 set "COLOR_FILE=%~1"
 set "BASE_NAME=%~n1"
 set "DIR=%~dp1"
-echo Цвет: %COLOR_FILE%
-echo Цвет: %COLOR_FILE%>> "%LOG%"
+
+echo Цвет: "%COLOR_FILE%"
+>> "%LOG%" echo Цвет: "%COLOR_FILE%"
 
 rem Телефон пишет: Название-color_время.mp4 и Название-alpha_другоевремя.mp4
 set "TMP=%BASE_NAME:-color_=#%"
@@ -23,129 +26,94 @@ for /f "tokens=1,2 delims=#" %%A in ("%TMP%") do (
     set "TITLE=%%A"
     set "COLOR_TS=%%B"
 )
+
 if not defined COLOR_TS (
-    echo [Ошибка] Это не файл цвета. Нужен файл вида Название-color_время.mp4
-    echo [Ошибка] это не файл цвета>> "%LOG%"
+    echo [Ошибка] Имя файла должно содержать -color_
+    >> "%LOG%" echo Ошибка: имя файла не содержит -color_.
     pause
     exit /b 1
 )
 
 set "ALPHA_FILE="
 for /f "delims=" %%F in ('dir /b "%DIR%%TITLE%-alpha_*.mp4" 2^>nul') do set "ALPHA_FILE=%DIR%%%F"
+
 if not defined ALPHA_FILE (
-    echo [Ошибка] В папке с цветным роликом нет маски %TITLE%-alpha_время.mp4
-    echo [Ошибка] нет маски>> "%LOG%"
+    echo [Ошибка] Не найдена маска "%TITLE%-alpha_*.mp4"
+    >> "%LOG%" echo Ошибка: файл маски не найден.
     pause
     exit /b 1
 )
 
-echo Маска: %ALPHA_FILE%
-echo Маска: %ALPHA_FILE%>> "%LOG%"
+echo Маска: "%ALPHA_FILE%"
+>> "%LOG%" echo Маска: "%ALPHA_FILE%"
 
-rem Если Название-overlay.mov уже есть — пишем -2, -3, ... чтобы не затереть старый
+rem Не перезаписываем уже существующий результат
 set "OUT_BASE=%DIR%%TITLE%-overlay"
 set "OUT_FILE=%OUT_BASE%.mov"
-if not exist "%OUT_FILE%" goto :out_ready
 set "OUT_N=2"
-:out_try
-set "OUT_FILE=%OUT_BASE%-%OUT_N%.mov"
+
+:out_loop
 if not exist "%OUT_FILE%" goto :out_ready
+set "OUT_FILE=%OUT_BASE%-%OUT_N%.mov"
 set /a OUT_N+=1
-if %OUT_N% GTR 999 (
-    echo [Ошибка] Слишком много файлов %TITLE%-overlay*.mov в папке.
-    echo [Ошибка] слишком много overlay>> "%LOG%"
+if %OUT_N% GTR 1001 (
+    echo [Ошибка] Слишком много файлов overlay в этой папке.
+    >> "%LOG%" echo Ошибка: превышен лимит имён выходных файлов.
     pause
     exit /b 1
 )
-goto :out_try
-:out_ready
+goto :out_loop
 
-rem Приоритет: рядом с bat → рядом с видео → PATH → автоскачивание
+:out_ready
+echo Выход: "%OUT_FILE%"
+>> "%LOG%" echo Выход: "%OUT_FILE%"
+
+rem Ищем FFmpeg: рядом со скриптом, рядом с видео, затем в PATH
 set "FFMPEG="
-if exist "%~dp0ffmpeg.exe" (
-    set "FFMPEG=%~dp0ffmpeg.exe"
-) else if exist "%DIR%ffmpeg.exe" (
-    set "FFMPEG=%DIR%ffmpeg.exe"
-) else (
-    where ffmpeg >nul 2>&1 && set "FFMPEG=ffmpeg"
+if exist "%~dp0ffmpeg.exe" set "FFMPEG=%~dp0ffmpeg.exe"
+
+if not defined FFMPEG (
+    if exist "%DIR%ffmpeg.exe" set "FFMPEG=%DIR%ffmpeg.exe"
 )
-if not defined FFMPEG call :download_ffmpeg
-if not defined FFMPEG if exist "%~dp0ffmpeg.exe" set "FFMPEG=%~dp0ffmpeg.exe"
+
+if not defined FFMPEG (
+    where ffmpeg >nul 2>&1
+    if not errorlevel 1 set "FFMPEG=ffmpeg"
+)
+
 if not defined FFMPEG (
     echo.
-    echo [Ошибка] FFmpeg недоступен. Подробности в overlay-log.txt рядом со скриптом.
+    echo [Ошибка] Файл ffmpeg.exe не найден.
+    echo Положите ffmpeg.exe рядом со скриптом или видео либо добавьте FFmpeg в PATH.
+    >> "%LOG%" echo Ошибка: ffmpeg.exe не найден.
     pause
     exit /b 1
 )
-echo FFmpeg: %FFMPEG%>> "%LOG%"
-echo Выход: %OUT_FILE%>> "%LOG%"
+
+echo FFmpeg: "%FFMPEG%"
+>> "%LOG%" echo FFmpeg: "%FFMPEG%"
 
 echo.
-echo Сборка ProRes. Окно не закрывайте, файл будет крупным.
-echo Выход: %OUT_FILE%
+echo Сборка ProRes. Не закрывайте это окно.
+echo Выход: "%OUT_FILE%"
+echo.
+
 "%FFMPEG%" -y -i "%COLOR_FILE%" -i "%ALPHA_FILE%" -filter_complex "[0:v]format=rgba[c];[1:v]format=gray[a];[c][a]alphamerge,unpremultiply=inplace=1" -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s16le "%OUT_FILE%"
-echo ffmpeg_errorlevel %errorlevel%>> "%LOG%"
-if errorlevel 1 (
+
+set "FFMPEG_RC=%ERRORLEVEL%"
+>> "%LOG%" echo ffmpeg_errorlevel %FFMPEG_RC%
+
+if not "%FFMPEG_RC%"=="0" (
     echo.
-    echo [Ошибка] Сборка оборвалась. Подробности в overlay-log.txt рядом со скриптом.
+    echo [Ошибка] Сборка завершилась с ошибкой. Код: %FFMPEG_RC%
+    echo Подробности смотрите в сообщении FFmpeg выше.
+    >> "%LOG%" echo Ошибка: сборка FFmpeg завершилась неуспешно.
     pause
     exit /b 1
 )
 
 echo.
-echo [Готово] %OUT_FILE%
-echo [Готово] %OUT_FILE%>> "%LOG%"
+echo [Готово] "%OUT_FILE%"
+>> "%LOG%" echo Готово: "%OUT_FILE%"
 pause
 exit /b 0
-
-rem ---------------------------------------------------------------------------
-:download_ffmpeg
-echo.
-echo Скачиваю актуальную сборку FFmpeg Essentials...
-echo Нужен интернет. Архив с gyan.dev, проверка SHA-256.
-echo Скачиваю FFmpeg essentials zip>> "%LOG%"
-
-set "TEMP_DIR="
-set "TRY=0"
-:reserve_temp
-set /a TRY+=1
-if %TRY% GTR 30 (
-    echo [Ошибка] Не удалось зарезервировать временную папку рядом со скриптом.
-    echo [Ошибка] temp mkdir retry limit>> "%LOG%"
-    exit /b 1
-)
-set "TOKEN=%RANDOM%_%RANDOM%_%RANDOM%"
-set "TEMP_DIR=%~dp0temp_ff_%TOKEN%"
-mkdir "%TEMP_DIR%" 2>nul
-if not errorlevel 1 goto :temp_ready
-if exist "%TEMP_DIR%" goto :reserve_temp
-echo [Ошибка] Нет прав на создание временной папки рядом со скриптом.
-echo [Ошибка] temp mkdir failed^(no write access?^)>> "%LOG%"
-exit /b 1
-:temp_ready
-
-rem Пути только через env: не вшивать %~dp0 в текст PowerShell-команды.
-set "FF_TEMP_DIR=%TEMP_DIR%"
-set "FF_DEST=%~dp0ffmpeg.exe"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "& { $ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $TempDir=$env:FF_TEMP_DIR; $DestFf=$env:FF_DEST; $zipUrl='https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'; $shaUrl='https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256'; $zipPath=Join-Path $TempDir 'ffmpeg-release-essentials.zip'; $shaPath=Join-Path $TempDir 'ffmpeg-release-essentials.zip.sha256'; $code=1; try { Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing -ErrorAction Stop; Invoke-WebRequest -Uri $shaUrl -OutFile $shaPath -UseBasicParsing -ErrorAction Stop; $expected=((Get-Content -LiteralPath $shaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant(); if ($expected -notmatch '^[0-9a-f]{64}$') { throw ('Invalid SHA-256 file content: ' + $expected) }; $actual=(Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant(); if ($expected -ne $actual) { throw ('SHA-256 mismatch: expected ' + $expected + ' got ' + $actual) }; Expand-Archive -LiteralPath $zipPath -DestinationPath $TempDir -Force; $found=@(Get-ChildItem -LiteralPath $TempDir -Filter 'ffmpeg.exe' -Recurse -File); if ($found.Count -ne 1) { throw ('Expected exactly one ffmpeg.exe, found ' + $found.Count) }; $src=$found[0].FullName; try { [System.IO.File]::Move($src, $DestFf) } catch { if (-not (Test-Path -LiteralPath $DestFf)) { throw } }; if (-not (Test-Path -LiteralPath $DestFf)) { throw 'ffmpeg.exe missing after install' }; $code=0 } catch { [Console]::Error.WriteLine($_.Exception.Message); $code=1 } finally { if ($TempDir -and (Test-Path -LiteralPath $TempDir)) { Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue } }; exit $code }"
-rem Сохранить код PS до любых set/rd — они затирают ERRORLEVEL
-set "PS_ERR=%errorlevel%"
-set "FF_TEMP_DIR="
-set "FF_DEST="
-rem На случай, если finally не успел / папка осталась
-rd /s /q "%TEMP_DIR%" 2>nul
-
-rem PowerShell не задаёт переменные BAT: FFMPEG выставляем только здесь.
-if exist "%~dp0ffmpeg.exe" (
-    set "FFMPEG=%~dp0ffmpeg.exe"
-    echo FFmpeg установлен: %~dp0ffmpeg.exe>> "%LOG%"
-    exit /b 0
-)
-if not "%PS_ERR%"=="0" (
-    echo [Ошибка] Не удалось скачать или проверить FFmpeg. Нужен интернет; Windows 10+.
-    echo [Ошибка] download/verify failed errorlevel %PS_ERR%>> "%LOG%"
-) else (
-    echo [Ошибка] После установки файл ffmpeg.exe рядом со скриптом не найден.
-    echo [Ошибка] ffmpeg.exe missing after install>> "%LOG%"
-)
-exit /b 1

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="144" viewBox="0 0 520 144" role="img" aria-labelledby="title desc">
+  <title id="title">Open screenshot gallery</title>
+  <desc id="desc">Button linking to the interactive app screenshot gallery</desc>
+  <defs>
+    <linearGradient id="surface" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F4F7F4"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1F6F5B" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#3D9B4A" stop-opacity=".54"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-30%" width="130%" height="170%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#141816" flood-opacity=".09"/>
+    </filter>
+  </defs>
+
+  <!-- Subtle outer surface -->
+  <g filter="url(#shadow)">
+    <rect x="12" y="12" width="496" height="120" rx="20" fill="url(#surface)" stroke="#DCE5DE" stroke-width="1.5"/>
+    <rect x="13" y="13" width="494" height="3" rx="1.5" fill="url(#edge)" opacity=".8"/>
+  </g>
+
+  <!-- Gallery symbol on a soft mint tile -->
+  <rect x="34" y="34" width="76" height="76" rx="16" fill="#E8F0EA"/>
+  <rect x="51" y="51" width="42" height="42" rx="7" fill="none" stroke="#1F6F5B" stroke-width="2.6"/>
+  <path d="M56 84 67 72l8 8 6-6 7 10" fill="none" stroke="#1F6F5B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="80" cy="63" r="4" fill="#3D9B4A"/>
+
+  <!-- Text -->
+  <text x="132" y="66" fill="#141816" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="23" font-weight="650" letter-spacing=".1">Open screenshot gallery</text>
+  <text x="133" y="91" fill="#65736A" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="450" letter-spacing=".35">SCREENSHOTS · INTERACTIVE GALLERY</text>
+
+  <!-- Delicate divider and arrow -->
+  <path d="M440 45v54" stroke="#DCE5DE" stroke-width="1.5"/>
+  <circle cx="474" cy="72" r="19" fill="#EDF3EE"/>
+  <path d="M466 72h15m-6-6 6 6-6 6" fill="none" stroke="#1F6F5B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

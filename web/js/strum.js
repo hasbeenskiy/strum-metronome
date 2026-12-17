@@ -72,12 +72,22 @@ export class StrumGrid {
     this.highlightPlaying = true;
     /** При игре заливка всех диапазонов аккордов своими цветами сразу. */
     this.showAllChordFills = false;
+    /** Автоскролл к активному такту; гасится после вертикального user-scroll. */
+    this.followPlaying = true;
+    this._progScroll = false;
+    this._followScrollEl = null;
+    this._followLastTop = 0;
+    this._followTouchY0 = null;
     this.selectedAt = -1;
     this.pendingStart = -1;
     this._labelHits = [];
     this._bind();
     this._resize();
     this.draw();
+  }
+
+  setFollowPlaying(on) {
+    this.followPlaying = !!on;
   }
 
   setJointEdit(on) {
@@ -207,17 +217,59 @@ export class StrumGrid {
     this.canvas.style.height = `${cssH}px`;
   }
 
+  /**
+   * Привязка скролл-контейнера: вертикальный user-scroll гасит followPlaying.
+   * Программный scrollActiveIntoView не считается пользовательским.
+   */
+  bindFollowScroll(scroller) {
+    if (!scroller || scroller === this._followScrollEl) return;
+    this._followScrollEl = scroller;
+    this._followLastTop = scroller.scrollTop | 0;
+    const THRESH = 10;
+    scroller.addEventListener("wheel", (e) => {
+      if (e.deltaY) this.followPlaying = false;
+    }, { passive: true });
+    scroller.addEventListener("touchstart", (e) => {
+      this._followTouchY0 = e.touches[0] ? e.touches[0].clientY : null;
+    }, { passive: true });
+    scroller.addEventListener("touchmove", (e) => {
+      if (this._followTouchY0 == null || !e.touches[0]) return;
+      if (Math.abs(e.touches[0].clientY - this._followTouchY0) >= THRESH) {
+        this.followPlaying = false;
+        this._followTouchY0 = null;
+      }
+    }, { passive: true });
+    scroller.addEventListener("touchend", () => { this._followTouchY0 = null; }, { passive: true });
+    scroller.addEventListener("touchcancel", () => { this._followTouchY0 = null; }, { passive: true });
+    scroller.addEventListener("scroll", () => {
+      const top = scroller.scrollTop | 0;
+      if (this._progScroll) {
+        this._followLastTop = top;
+        return;
+      }
+      if (top !== this._followLastTop) this.followPlaying = false;
+      this._followLastTop = top;
+    }, { passive: true });
+  }
+
   /** Scroll parent so the active bar stays in view. */
   scrollActiveIntoView() {
+    if (!this.followPlaying) return;
     const parent = this.canvas.parentElement;
     if (!parent || parent.clientHeight <= 0) return;
     const top = this.activeBar * this._blockH();
     const bottom = top + this._blockH();
-    if (top < parent.scrollTop) {
-      parent.scrollTop = top;
-    } else if (bottom > parent.scrollTop + parent.clientHeight) {
-      parent.scrollTop = bottom - parent.clientHeight;
-    }
+    let next = parent.scrollTop;
+    if (top < parent.scrollTop) next = top;
+    else if (bottom > parent.scrollTop + parent.clientHeight) next = bottom - parent.clientHeight;
+    if (next === parent.scrollTop) return;
+    this._progScroll = true;
+    parent.scrollTop = next;
+    this._followLastTop = parent.scrollTop | 0;
+    requestAnimationFrame(() => {
+      this._progScroll = false;
+      this._followLastTop = parent.scrollTop | 0;
+    });
   }
 
   _clearHold() {

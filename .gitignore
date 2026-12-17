@@ -1,7 +1,8 @@
 # ============================================================
 # Offline Metronome — что НЕ публикуем
 # В репозитории только: web/, bats/ (скрипты), metronome-android/,
-# README.md, LICENSE, КАК_СОБРАТЬ_APK_WINDOWS.txt, .gitignore
+# README.md, README.ru.md, docs/images/, LICENSE,
+# КАК_СОБРАТЬ_APK_WINDOWS.txt, .gitignore
 # ============================================================
 
 # --- СЕКРЕТЫ: никогда, ни при каких условиях ---
@@ -45,10 +46,13 @@ node_modules/
 /*.wav
 *.reapeaks
 !README.md
+!README.ru.md
 !LICENSE
 !КАК_СОБРАТЬ_APK_WINDOWS.txt
 
 # --- Локальные заметки / бэкап одноразовых скриптов ---
+/NOTES-PRIVATE/audio-guitar-rollback/
+/NOTES-PRIVATE/click-playhead-sync/
 NOTES-PRIVATE.md
 _dev-scripts-backup.md
 _dev-scripts-backup.zip
@@ -65,8 +69,10 @@ _local_rollback/
 **/_*-check.mjs
 **/_anatomy-once.js
 
+# Локальный предпросмотр GitHub Pages
+/docs/preview.html
+
 # --- Не публикуем эти папки целиком ---
-docs/
 articles/
 graphics/
 fx-tooken/
@@ -124,3 +130,8 @@ bats/temp_ff_*/
 bats/ffmpeg-release-essentials.zip
 bats/ffmpeg-release-essentials.zip.sha256
 bats/overlay-log.txt
+
+
+
+# --- Курсор
+.cursorignore

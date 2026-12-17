@@ -13,7 +13,7 @@ import { stripPair } from "./theory.js?v=ux30";
  */
 
 export const SOUND_PRESETS = [
-  { id: "wood", label: "Дерево", labelEn: "Wood", pro: false },
+  { id: "wood", label: "Дерево", labelEn: "Woodblock", pro: false },
   { id: "digital", label: "Электро", labelEn: "Digital", pro: false },
   { id: "drums", label: "Барабаны", labelEn: "Drums", pro: false },
   { id: "voice_en", label: "Голос EN", labelEn: "Voice EN", pro: false },

@@ -3,7 +3,7 @@
 **Tempo & key**
 
 - **Set tempo:** type BPM, use «−» / «+», or tap «Tap BPM».
-- **Floating tempo:** opens a graph of BPM changes across bars. Tap empty space to add a point, drag to move it, and hold to delete. The line switch chooses "Steps" (an instant tempo change at the target bar) or "Ramp" (smooth acceleration and deceleration), while "Clear points" and "One tempo" restore a constant BPM. Above the graph you set a "play N bars, then silence M" cycle to train your inner sense of rhythm (both zeros mean play with no pauses). During playback the next tempo and silence cues appear in the top bar.
+- **Variable Tempo:** opens a Tempo Map of BPM changes across bars. Tap empty space to add a point, drag to move it, and hold to delete. The line switch chooses "Steps" (an instant tempo change at the target bar) or "Ramp" (smooth acceleration and deceleration), while "Clear points" and "One tempo" restore a constant BPM. Above the Tempo Map you set a "play N bars, then silence M" cycle to train your inner sense of rhythm (both zeros mean play with no pauses). During playback the next tempo and silence cues appear in the top bar.
 - **Key:** chosen on the same tab.
 - **Accidentals:** the sharp/flat button switches to an enharmonic key (e.g. F♯ major ↔ G♭ major).
 - **Viewing structure:** if there is no common enharmonic twin, the button still flips sharp/flat spelling so you can read the grid the other way.
@@ -13,7 +13,7 @@
 - **Metronome & target:** tap the target to build a strum pattern. To hear a reference track instead of clicks, turn clicks off and enable «Count tap as beat 1».
 - **Pattern cells:** clicks cycle; the current beat is highlighted.
 - **Stroke direction:** taps place arrows. With «↓↑» on, strong beats are down and «and» is up; with it off, all downs.
-- **Editing cells:** long-press a cell for the stroke menu: direction, mute, **palm mute**, a **pair** of tiny down-up strokes just before the cell, **arpeggio** (wave), and stroke **volume** (accent).
+- **Editing cells:** long-press a cell for the stroke menu: direction, mute, **palm mute**, a **pair** of tiny down-up strokes just before the cell, **arpeggiato** (wave), and stroke **volume** (accent).
 - **Subdivision:** the note button cycles quarters → eighths → sixteenths → 32nds. Fine grids scroll sideways.
 - **Clear:** «∅» clears the whole pattern. A tap on a cell removes that arrow; tapping empty does not undo.
 

@@ -14,7 +14,7 @@ import {
   pcmToBase64,
   renderVideoFrame,
   renderOverlayPair,
-} from "./video-renderer.js?v=ux52";
+} from "./video-renderer.js?v=ux68";
 import { buildSongPcm, pcmToWavBytes } from "./song-pcm.js?v=ux35";
 import { encodeMp4WithFrames, encodeMp4Pair, hasNativeMp4 } from "./mp4-bridge.js";
 import { KEYS, formatTuning, tuningById } from "../theory.js";

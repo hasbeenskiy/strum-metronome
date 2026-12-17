@@ -16,10 +16,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.Base64;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -51,8 +53,12 @@ public class MainActivity extends Activity {
     private AudioFocusRequest audioFocusRequest;
     private final AudioManager.OnAudioFocusChangeListener audioFocusListener = focusChange -> { };
     private MediaSession mediaSession;
-    /** Последнее состояние для колонки: после паузы с экрана остаётся PAUSED, не STOPPED. */
+    /** Метроном сейчас в PLAYING (движок/счёт). */
     private boolean mediaPlaying;
+    /** До старта метронома уже играла чужая музыка (эвристика, не proof). */
+    private boolean externalMusicLikely;
+    /** Идёт внешний MEDIA_PAUSE / restore — игнор re-entrant onPause. */
+    private boolean mediaDispatchGuard;
     private Mp4Encoder mp4Encoder;
     private Mp4Encoder mp4Mask;
 
@@ -223,10 +229,19 @@ public class MainActivity extends Activity {
             mainHandler.post(() -> doSharePngs(json, t, body));
         }
 
-        /** Игра / пауза для кнопки Bluetooth-колонки и гарнитуры. */
+        /**
+         * Состояние метронома для native MediaSession / BT.
+         * playing | paused | stopped (и legacy boolean через overloaded bridge из JS string).
+         */
         @JavascriptInterface
         public void setPlaybackActive(boolean playing) {
-            mainHandler.post(() -> publishMediaState(playing));
+            mainHandler.post(() -> applyPlaybackState(playing ? "playing" : "stopped"));
+        }
+
+        @JavascriptInterface
+        public void setPlaybackState(String state) {
+            final String s = state != null ? state : "stopped";
+            mainHandler.post(() -> applyPlaybackState(s));
         }
 
         /** Закрыть Activity (двойной Back / после стопа метронома). */
@@ -505,6 +520,7 @@ public class MainActivity extends Activity {
 
     @Override
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -514,6 +530,9 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            web.setForceDarkAllowed(false);
+        }
         setContentView(web);
 
         WebSettings s = web.getSettings();
@@ -531,6 +550,11 @@ public class MainActivity extends Activity {
         web.clearCache(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             s.setSafeBrowsingEnabled(false);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            s.setAlgorithmicDarkeningAllowed(false);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            s.setForceDark(WebSettings.FORCE_DARK_OFF);
         }
 
         web.addJavascriptInterface(new MetroBridge(), "MetroNative");
@@ -564,8 +588,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * AVRCP (колонка, гарнитура) приходит в активную MediaSession, не в WebView.
-     * Play запускает, Pause и Stop останавливают. Эксклюзивный audio focus не берём.
+     * AVRCP (колонка, гарнитура) → MediaSession.Callback, не lifecycle Activity.
+     * PLAYING: сессия активна. PAUSED/STOPPED: setActive(false), чтобы шторка/BT
+     * снова управляли фоновой музыкой. Pause: сначала чужая музыка (best-effort).
      */
     private void ensureMediaSession() {
         if (mediaSession != null) return;
@@ -574,17 +599,30 @@ public class MainActivity extends Activity {
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
+                // Сессия активна только пока метроном играет — Play сюда редко доходит.
                 sendMediaCommand("play");
             }
 
             @Override
             public void onPause() {
-                sendMediaCommand("pause");
+                if (mediaDispatchGuard) return;
+                if (mediaPlaying && externalMusicLikely) {
+                    pauseExternalMusicThenRestoreSession();
+                    return;
+                }
+                if (mediaPlaying) {
+                    publishPlayback("paused");
+                    sendMediaCommand("pause");
+                }
             }
 
             @Override
             public void onStop() {
-                sendMediaCommand("pause");
+                if (mediaDispatchGuard) return;
+                if (mediaPlaying) {
+                    publishPlayback("stopped");
+                    sendMediaCommand("stop");
+                }
             }
         });
         try {
@@ -593,36 +631,87 @@ public class MainActivity extends Activity {
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, getString(R.string.app_name))
                 .build());
         } catch (Exception ignored) { /* колонка и без подписи примет кнопку */ }
-        publishMediaState(false);
+        publishPlayback("stopped");
     }
 
     private void sendMediaCommand(String cmd) {
         mainHandler.post(() -> {
             if (web == null) return;
-            String arg = "pause".equals(cmd) ? "pause" : "play";
+            String arg = "stop".equals(cmd) ? "stop" : ("pause".equals(cmd) ? "pause" : "play");
             web.evaluateJavascript(
                 "(function(){try{if(window.__metroMedia)window.__metroMedia('" + arg + "');}catch(e){}})()",
                 null);
         });
     }
 
-    private void publishMediaState(boolean playing) {
+    private void applyPlaybackState(String state) {
+        String s = state == null ? "stopped" : state.trim().toLowerCase(Locale.US);
+        if ("playing".equals(s) || "true".equals(s) || "1".equals(s)) {
+            // До активации своей сессии: чужая музыка ещё может отражаться в isMusicActive.
+            if (!mediaPlaying) {
+                try {
+                    AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                    externalMusicLikely = am != null && am.isMusicActive();
+                } catch (Exception e) {
+                    externalMusicLikely = false;
+                }
+            }
+            publishPlayback("playing");
+            return;
+        }
+        if ("paused".equals(s)) {
+            externalMusicLikely = false;
+            publishPlayback("paused");
+            return;
+        }
+        externalMusicLikely = false;
+        publishPlayback("stopped");
+    }
+
+    private void publishPlayback(String kind) {
         if (mediaSession == null) return;
+        boolean playing = "playing".equals(kind);
         mediaPlaying = playing;
         long actions = PlaybackState.ACTION_PLAY
             | PlaybackState.ACTION_PAUSE
             | PlaybackState.ACTION_PLAY_PAUSE
             | PlaybackState.ACTION_STOP;
-        // Только PLAYING и PAUSED. STOPPED/NONE снимают сессию с кнопок колонки,
-        // и следующее нажатие после паузы с экрана уже не доходит до onPlay.
-        int state = playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+        int state = playing
+            ? PlaybackState.STATE_PLAYING
+            : ("paused".equals(kind) ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED);
         try {
-            mediaSession.setActive(true);
+            // PAUSED/STOPPED не держат сессию активной — иначе шторка перехватывает музыку.
+            mediaSession.setActive(playing);
             mediaSession.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions)
                 .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f)
                 .build());
         } catch (Exception ignored) { /* */ }
+    }
+
+    /**
+     * Best-effort Pause чужому плееру. dispatchMediaKeyEvent не подтверждает доставку.
+     * После пары KeyEvent — post restore своей PLAYING-сессии (следующий Pause → метроном).
+     */
+    private void pauseExternalMusicThenRestoreSession() {
+        mediaDispatchGuard = true;
+        try {
+            if (mediaSession != null) mediaSession.setActive(false);
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                long now = SystemClock.uptimeMillis();
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0));
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now + 1, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0));
+            }
+        } catch (Exception ignored) { /* fallback: следующий Pause остановит метроном */ }
+        externalMusicLikely = false;
+        mainHandler.postDelayed(() -> {
+            try {
+                if (mediaPlaying) publishPlayback("playing");
+            } finally {
+                mediaDispatchGuard = false;
+            }
+        }, 280);
     }
 
     private void releaseMediaSession() {
@@ -705,7 +794,7 @@ public class MainActivity extends Activity {
         super.onResume();
         warmAudioOnMain();
         applyImmersive();
-        publishMediaState(mediaPlaying);
+        publishPlayback(mediaPlaying ? "playing" : "stopped");
     }
 
     @Override

@@ -12,7 +12,9 @@ import {
   VOICE_COUNT_ENABLED,
 } from "./sound-presets.js?v=ux35";
 import { loadVoiceBuffers } from "./voice-assets.js";
-import { strokeKind, strokeLead, renderString, renderPalm, renderGraceStrum, strumEvents, gracePairEvents } from "./strum-synth.js?v=ux56";
+import { strokeKind, strokeLead, renderString, renderPalm, renderGraceStrum, strumEvents, gracePairEvents } from "./strum-synth.js?v=ux72";
+
+const GUITAR_HEADROOM = 4;
 
 export class MetronomeEngine {
   constructor({ onTick } = {}) {
@@ -65,11 +67,60 @@ export class MetronomeEngine {
     this.guitarEnabled = false;
     this._guitarChord = "";
     this._guitarVoices = [];
+    this._auditionVoices = [];
     // (absStep) => строки аппликатуры с точными Гц, или null.
     this.guitarForStep = null;
     this._stringCache = new Map();
     this._phoneSpeakerOn = null;
     this._phoneKickOn = null;
+    // Опережение подсветки: медиана периода экрана, не аудиочасы.
+    this._rafStamp = 0;
+    this._frameSamples = [];
+    this._frameSec = 0;
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          this._resetFrameLead();
+          this._clearVisualTicks();
+        }
+      });
+    }
+  }
+
+  /** Сброс замера кадра: уход в фон или старт без истории. */
+  _resetFrameLead() {
+    this._rafStamp = 0;
+    this._frameSamples = [];
+    this._frameSec = 0;
+  }
+
+  /**
+   * Интервал только по timestamp колбэка requestAnimationFrame.
+   * Вне 6–20 мс замер не копится, точка отсчёта всё равно обновляется.
+   * Первый вызов после сброса лишь ставит точку, без интервала.
+   */
+  _noteFrame(ts) {
+    const stamp = Number(ts);
+    if (!(stamp > 0)) return;
+    const prev = this._rafStamp;
+    this._rafStamp = stamp;
+    if (!(prev > 0)) return;
+    const dt = stamp - prev;
+    if (!(dt >= 6 && dt <= 20)) return;
+    this._frameSamples.push(dt);
+    if (this._frameSamples.length > 7) this._frameSamples.shift();
+    if (this._frameSamples.length < 5) return;
+    const sorted = this._frameSamples.slice().sort((a, b) => a - b);
+    this._frameSec = sorted[(sorted.length / 2) | 0] / 1000;
+  }
+
+  /**
+   * Половина измеренного периода. 0, пока нет пяти годных кадров:
+   * компенсация выключена, вспышка ждёт первый RAF после hearAt.
+   * С hearAt сравнивается только AudioContext.currentTime.
+   */
+  _visualHalfSec() {
+    return this._frameSec > 0 ? this._frameSec / 2 : 0;
   }
 
   /** Switch the sound pack. Buffers are rebuilt once, then reused. */
@@ -242,6 +293,7 @@ export class MetronomeEngine {
     this._glideParam(this._speakerCut?.frequency, masterHz, smooth);
     this._glideParam(this._speakerCut2?.frequency, masterHz, smooth);
     this._glideParam(this._guitarHpf?.frequency, guitarHz, smooth);
+    this._glideParam(this._guitarTrim?.gain, this._guitarInputGain(builtin), smooth);
     this._glideParam(this._speakerShelf?.frequency, shelfHz, smooth);
     this._glideParam(this._speakerShelf?.gain, shelfDb, smooth);
     this._glideParam(this._routeGain?.gain, gain, smooth);
@@ -347,6 +399,13 @@ export class MetronomeEngine {
     this._finalMakeup.connect(ctx.destination);
   }
 
+  // До гитарного шейпера оставляем на динамике половину буста в дБ.
+  // Общий коэффициент сохраняет баланс струн и действует и на уже звучащие ноты.
+  _guitarInputGain(builtin) {
+    const boost = builtin ? Math.max(1, this._masterLevel) : 1;
+    return 1 / (GUITAR_HEADROOM * Math.sqrt(boost));
+  }
+
   /**
    * Мягкий потолок суммы струн, отдельно от мастер-потолка,
    * чтобы аккорд не качал бочку.
@@ -356,7 +415,7 @@ export class MetronomeEngine {
    */
   _guitarCeilingCurve(speaker) {
     const n = 4096;
-    const headroom = 4;
+    const headroom = GUITAR_HEADROOM;
     const knee = speaker ? 0.42 : 0.65;
     const ceil = speaker ? 0.70 : 0.95;
     const curve = new Float32Array(n);
@@ -394,13 +453,12 @@ export class MetronomeEngine {
       this._guitarHpf = hpf;
     }
     if (!this._guitarCeil) {
-      const headroom = 4;
       const trim = ctx.createGain();
-      trim.gain.value = 1 / headroom;
+      trim.gain.value = this._guitarInputGain(speaker);
       const shaper = ctx.createWaveShaper();
       shaper.oversample = "none";
       const makeup = ctx.createGain();
-      makeup.gain.value = headroom;
+      makeup.gain.value = GUITAR_HEADROOM;
       this._guitarTrim = trim;
       this._guitarCeil = shaper;
       this._guitarMakeup = makeup;
@@ -605,24 +663,39 @@ export class MetronomeEngine {
     this._visualRaf = 0;
   }
 
-  _armVisual(targetAudioTime, callback) {
+  _armVisual(targetAudioTime, callback, nearest = false) {
     if (!this._pendingVisual) this._pendingVisual = [];
-    this._pendingVisual.push({ targetAudioTime, callback });
+    this._pendingVisual.push({ targetAudioTime, callback, nearest: !!nearest });
     if (this._visualRaf) return;
-    const step = () => {
+    const step = (ts) => {
       this._visualRaf = 0;
+      this._noteFrame(ts);
       if (!this.ctx) {
         this._pendingVisual = [];
         return;
       }
       const now = this.ctx.currentTime;
+      const half = this._visualHalfSec();
       const keep = [];
+      const due = [];
+      let latest = null;
       for (const ev of this._pendingVisual) {
-        if (now >= ev.targetAudioTime) {
-          try { ev.callback(); } catch { /* кадр подсветки не роняет метроном */ }
-        } else keep.push(ev);
+        const gate = ev.nearest ? ev.targetAudioTime - half : ev.targetAudioTime;
+        if (now < gate) {
+          keep.push(ev);
+          continue;
+        }
+        if (ev.nearest) {
+          if (!latest || ev.targetAudioTime >= latest.targetAudioTime) latest = ev;
+        } else due.push(ev);
       }
       this._pendingVisual = keep;
+      for (const ev of due) {
+        try { ev.callback(); } catch { /* кадр подсветки не роняет метроном */ }
+      }
+      if (latest) {
+        try { latest.callback(); } catch { /* кадр подсветки не роняет метроном */ }
+      }
       if (keep.length) this._visualRaf = requestAnimationFrame(step);
     };
     this._visualRaf = requestAnimationFrame(step);
@@ -656,6 +729,12 @@ export class MetronomeEngine {
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
     g.linearRampToValueAtTime(this._masterLevel, now + 0.03);
+    const trim = this._guitarTrim?.gain;
+    if (trim && this._routeId === "builtin") {
+      trim.cancelScheduledValues(now);
+      trim.setValueAtTime(trim.value, now);
+      trim.linearRampToValueAtTime(this._guitarInputGain(true), now + 0.03);
+    }
   }
 
   setSettings(s = {}) {
@@ -720,6 +799,7 @@ export class MetronomeEngine {
   cueStart(beat = 0, bar = 0, at) {
     if (!this.ctx || !Number.isFinite(at)) return false;
     if (this.running) return true;
+    this._stopAudition();
     this.running = true;
     const n = Math.max(1, (this.patternForBar(bar | 0) || this.pattern || "----").length);
     this.beatIndex = Math.max(0, Math.min(n - 1, beat | 0));
@@ -746,6 +826,7 @@ export class MetronomeEngine {
     // съедает 60–400 мс и отодвигает первую долю — слышно как пауза.
     if (!warm) await this.ensureAudio();
     if (this.running) this.stop({ silent: true });
+    this._stopAudition();
     this.running = true;
     const n = Math.max(1, (this.patternForBar(bar | 0) || this.pattern || "----").length);
     this.beatIndex = Math.max(0, Math.min(n - 1, beat | 0));
@@ -1124,10 +1205,11 @@ export class MetronomeEngine {
     this._scheduleGuitar(step, soundAt, bar, beat, barMuted);
 
     const hearAt = soundAt + this.speakerLeadSec();
+    // Ближайший вызов RAF к hearAt. Вибрация ниже остаётся на своём времени.
     this._armVisual(hearAt, () => {
       if (!this.running) return;
       this.onTick(beat, bar);
-    });
+    }, true);
     // Вибрация: ~28 мс до soundAt (разгон мотора), без speakerLead — иначе всегда поздно.
     if (this.vibeEnabled && downbeat && !barMuted) {
       const vibeAt = soundAt - 0.028;
@@ -1285,6 +1367,83 @@ export class MetronomeEngine {
     if (!this.ctx) return null;
     const key = `palm|${this.ctx.sampleRate}`;
     return this._cachedRaw(key, () => renderPalm(this.ctx.sampleRate));
+  }
+
+  /**
+   * Одно медленное арпеджио формы из редактора: 6-я струна → 1-я, ~80 мс.
+   * Пока идёт песня — сразу выход, до аудио и до глушения.
+   * Узлы только в _auditionVoices, струны песни не трогает.
+   */
+  async auditionGuitar(strings) {
+    if (this.running) return;
+    await this.ensureAudio();
+    if (this.running || !this.ctx) return;
+    this._stopAudition();
+    const live = (strings || [])
+      .filter((s) => s && !s.silent && s.hz > 0)
+      .sort((a, b) => (a.index | 0) - (b.index | 0));
+    const t0 = this.ctx.currentTime + 0.03;
+    for (let i = 0; i < live.length; i++) {
+      const s = live[i];
+      const buf = this._stringBuffer({
+        index: s.index | 0,
+        hz: s.hz,
+        fret: Math.max(0, s.fret | 0),
+        midi: s.midi,
+        bright: 1,
+        muted: false,
+        dig: false,
+        pm: false,
+      });
+      if (!buf) continue;
+      this._playAudition(buf, t0 + i * 0.08, this.guitarGain);
+    }
+  }
+
+  _stopAudition() {
+    const ctx = this.ctx;
+    const list = this._auditionVoices || [];
+    this._auditionVoices = [];
+    if (!ctx || !list.length) return;
+    const t = ctx.currentTime;
+    const fade = 0.02;
+    for (const v of list) {
+      try {
+        const g = v.gain?.gain;
+        if (g) {
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(g.value, t);
+          g.linearRampToValueAtTime(0, t + fade);
+        }
+        v.src.stop(t + fade + 0.004);
+      } catch { /* ignore */ }
+    }
+  }
+
+  _playAudition(buf, time, gainValue) {
+    if (!buf || !this.ctx) return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = this.ctx.createGain();
+      gain.gain.value = gainValue;
+      src.connect(gain);
+      gain.connect(this._guitarBus || this._master || this.ctx.destination);
+      const now = this.ctx.currentTime;
+      let when = Number.isFinite(time) ? time : now;
+      if (when < now + 0.02) when = now + 0.02;
+      try {
+        src.start(when);
+      } catch {
+        try { src.start(this.ctx.currentTime + 0.02); } catch { return; }
+      }
+      const entry = { src, gain, when };
+      this._auditionVoices.push(entry);
+      src.onended = () => {
+        const i = this._auditionVoices.indexOf(entry);
+        if (i >= 0) this._auditionVoices.splice(i, 1);
+      };
+    } catch { /* одна струна не должна оборвать очередь */ }
   }
 
   _playGuitar(buf, time, gainValue) {

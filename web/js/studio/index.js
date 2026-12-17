@@ -3,7 +3,7 @@
  */
 import { defaultVideoPrefs, normalizeFxList, normalizeVideoPrefs } from "./effects-model.js";
 import { mountEffectsMode } from "./effects-mode.js?v=ux48";
-import { mountVideoExportUi, buildMusicMeta } from "./video-export-ui.js?v=ux50";
+import { mountVideoExportUi, buildMusicMeta } from "./video-export-ui.js?v=ux66";
 
 /**
  * @param {object} ctx

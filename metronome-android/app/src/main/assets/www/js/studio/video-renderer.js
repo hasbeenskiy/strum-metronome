@@ -11,7 +11,7 @@ import {
   fretLabelGutter,
   songFretRows,
 } from "../fretboard.js?v=ux6";
-import { strokeKind, strumEvents, gracePairEvents, gracePluckPlan } from "../strum-synth.js?v=ux56";
+import { strokeKind, strumEvents, gracePairEvents, gracePluckPlan } from "../strum-synth.js?v=ux72";
 import { aspectSize, bgColor, fxCovering, normalizeFxList, normalizeVideoPrefs } from "./effects-model.js";
 import { drawFxAnimated, fxAnimDur } from "./effects-runtime.js";
 import { buildStepTimes, locateStep } from "../tempo-map.js";

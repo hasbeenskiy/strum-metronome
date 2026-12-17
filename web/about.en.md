@@ -1,6 +1,6 @@
 **About the project**
 
-**Smart Metronome Notepad** is a fast tool for song breakdowns and guitar practice — no accounts, no cloud, and no intrusive ads.
+**Strum Metronome — Chord Notepad** is a fast tool for song breakdowns and guitar practice — no accounts, no cloud, and no intrusive ads.
 
 **Features**
 - Metronome (BPM, Tap, time signatures) + guitar strumming and drum editor.

@@ -56,9 +56,10 @@ import {
   stepCount,
   chordAtStep,
   remapStepValues,
+  wouldLoseMeterDataOnCoarser,
 } from "./theory.js?v=ux32";
 import { MicTuner } from "./pitch.js";
-import { MetronomeEngine } from "./metronome.js?v=ux62";
+import { MetronomeEngine } from "./metronome.js?v=ux84";
 import {
   createTempoMap,
   normalizeTempoPoints,
@@ -104,7 +105,9 @@ import {
   applyDomI18n,
   onLangChange,
   normalizeLang,
-} from "./i18n.js?v=ux44";
+  isExplicitLang,
+  detectDeviceLang,
+} from "./i18n.js?v=ux45";
 import { shareBeatStrike } from "./share-card.js?v=ux35";
 import {
   STRING_NAMES,
@@ -118,7 +121,7 @@ import {
   soundingStringNumbers,
   songFretRows,
   rowsForFingering,
-} from "./fretboard.js?v=ux6";
+} from "./fretboard.js?v=ux7";
 import { stringsFromFingering } from "./string-pitch.js?v=ux4";
 import {
   bootStudio,
@@ -126,7 +129,7 @@ import {
   normalizeFxList,
   normalizeVideoPrefs,
   defaultVideoPrefs,
-} from "./studio/index.js?v=ux50";
+} from "./studio/index.js?v=ux66";
 import { fxCovering } from "./studio/effects-model.js";
 
 const store = {
@@ -142,6 +145,16 @@ const store = {
     localStorage.setItem(key, JSON.stringify(value));
   },
 };
+
+/** Постоянные ячейки разборов в localStorage (`songSlots`). */
+const SONG_SLOT_COUNT = 7;
+
+/** Saved ru|en wins; otherwise device language. Never writes localStorage. */
+function resolveStartupLang() {
+  const saved = store.load("lang", null);
+  if (isExplicitLang(saved)) return saved;
+  return detectDeviceLang();
+}
 
 const state = {
   mode: "tuner",
@@ -217,15 +230,19 @@ const state = {
   })(),
   // «Под музыку»: первый тап — доля 1, без щелчков метронома. По умолчанию выкл.
   tapWithMusic: store.load("tapWithMusic", false) === true,
+  /** Протап только в такте начала выделенного аккорда. */
+  tapOneBar: store.load("tapOneBar", false) === true,
   editStrokes: true,
   tabPanelCollapsed: false,
   expandFingering: false,
-  lang: initLang(normalizeLang(store.load("lang", "ru"))),
+  lang: initLang(resolveStartupLang()),
   songTitle: store.load("songTitle", "") || "",
   // Связь черновика с постоянной ячейкой (после Open/Save); null = только буфер.
   activeSlotIndex: (() => {
-    const n = Number(store.load("activeSlotIndex", null));
-    return n === 0 || n === 1 || n === 2 ? n : null;
+    const raw = store.load("activeSlotIndex", null);
+    if (raw == null || raw === "") return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 && n < SONG_SLOT_COUNT ? n : null;
   })(),
   songDirty: false,
   vibe: store.load("vibe", false) === true,
@@ -429,6 +446,7 @@ const els = {
   guitarSoundToggle: $("guitar-sound"),
   strokeVolumeFill: $("stroke-volume-fill"),
   tapWithMusic: $("tap-with-music"),
+  tapOneBar: $("tap-one-bar"),
   tapBeats: $("tap-beats"),
   jointEditBtn: $("joint-edit-btn"),
   patternPerBarBtn: $("pattern-per-bar"),
@@ -456,6 +474,7 @@ const els = {
   fingeringShapeLabel: $("fingering-shape-label"),
   fingeringCapo: $("fingering-capo"),
   fingeringEditDiag: $("fingering-edit-diag"),
+  fingeringAudition: $("fingering-audition"),
   fingeringStrings: $("fingering-strings"),
   fingeringSave: $("fingering-save"),
   fingeringClear: $("fingering-clear"),
@@ -1098,6 +1117,7 @@ function refreshUiAfterLang() {
   try { syncKeyAccidentalBtn(); } catch { /* */ }
   try { syncGermanNotationHelp(); } catch { /* */ }
   try { syncTapWithMusicUi(); } catch { /* */ }
+  try { syncTapOneBarUi(); } catch { /* */ }
   try { refreshMetroHeader(); } catch { /* */ }
   try { refreshCapoSign(); } catch { /* */ }
   try {
@@ -1124,7 +1144,7 @@ function closeTapOverlay({ cancelRhythm = false } = {}) {
 }
 
 function clampTapLatency(raw) {
-  const n = Math.round(Number(raw) / 10) * 10;
+  const n = Math.round(Number(raw));
   return Number.isFinite(n) ? Math.max(0, Math.min(250, n)) : 0;
 }
 
@@ -2075,6 +2095,7 @@ function persist(opts = {}) {
   store.save("altUp", state.altUp);
   store.save("tapLatencyMs", state.tapLatencyMs);
   store.save("tapWithMusic", state.tapWithMusic);
+  store.save("tapOneBar", state.tapOneBar);
   store.save("editStrokes", state.editStrokes);
   store.save("vibe", state.vibe);
   store.save("masterVolume", state.masterVolume);
@@ -2236,17 +2257,41 @@ function clearSongDirty() {
   syncSongSaveBtn();
 }
 
-const SONG_SLOT_COUNT = 3;
-
 function loadSongSlots() {
   const raw = store.load("songSlots", null);
   const arr = Array.isArray(raw) ? raw.slice(0, SONG_SLOT_COUNT) : [];
   while (arr.length < SONG_SLOT_COUNT) arr.push(null);
+  // Новый массив каждый раз — мутации до записи не трогают state и прошлые снимки в памяти UI.
   return arr.map((s) => (s && typeof s === "object" && s.occupied ? s : null));
 }
 
+/**
+ * Запись массива ячеек в localStorage.
+ * @returns {{ ok: true } | { ok: false, reason: "quota" | "other" }}
+ */
 function saveSongSlots(slots) {
-  store.save("songSlots", slots);
+  try {
+    store.save("songSlots", slots);
+    return { ok: true };
+  } catch (err) {
+    const name = err && err.name;
+    const code = err && err.code;
+    const quota =
+      name === "QuotaExceededError" ||
+      code === 22 ||
+      code === 1014;
+    return { ok: false, reason: quota ? "quota" : "other" };
+  }
+}
+
+/** Ошибка записи ячеек: sync API, диалог fire-and-forget (без async saveSongToSlot). */
+function reportSongSlotsSaveError(reason, titleKey = "saveToSlot") {
+  void showAppDialog({
+    title: t(titleKey),
+    hint: t(reason === "quota" ? "storageQuota" : "storageSaveFailed"),
+    actionLabel: t("dialogConfirm"),
+    showCancel: false,
+  });
 }
 
 function captureSongSnapshot() {
@@ -2466,12 +2511,20 @@ function refreshSongsPanel() {
   }
 }
 
+/**
+ * Записать черновик в ячейку.
+ * @returns {boolean} true — запись и обновление UI успешны; false — ничего не меняли.
+ */
 function saveSongToSlot(index) {
   const i = index | 0;
   if (i < 0 || i >= SONG_SLOT_COUNT) return false;
   const slots = loadSongSlots();
   slots[i] = captureSongSnapshot();
-  saveSongSlots(slots);
+  const res = saveSongSlots(slots);
+  if (!res.ok) {
+    reportSongSlotsSaveError(res.reason, "saveToSlot");
+    return false;
+  }
   state.activeSlotIndex = i;
   clearSongDirty();
   persist({ soft: true });
@@ -2620,18 +2673,22 @@ async function openSongSlot(index) {
   const draftMatchesTarget = draftKey === slotKey;
   // Черновик уже совпадает с этой ячейкой (или с «чистым» пустым — через baseline) — диалог не нужен
   if (state.songDirty && !draftMatchesTarget) {
-    const ok = await showAppDialog({
+    const choice = await showAppDialog({
       title: t("unsavedTitle"),
       hint: t("unsavedHint"),
       actionLabel: t("saveAndOpen"),
+      secondaryLabel: t("discardAndOpen"),
     });
-    if (!ok) return;
-    if (state.activeSlotIndex != null) {
-      saveSongToSlot(state.activeSlotIndex);
-    } else {
-      const saved = await promptSaveSongSlot();
-      if (!saved) return;
+    if (choice === false) return;
+    if (choice === true) {
+      if (state.activeSlotIndex != null) {
+        if (!saveSongToSlot(state.activeSlotIndex)) return;
+      } else {
+        const saved = await promptSaveSongSlot();
+        if (!saved) return;
+      }
     }
+    // choice === "discard" — открыть без сохранения черновика
   }
   // перечитать: слот мог быть перезаписан dirty-save
   const fresh = loadSongSlots()[i];
@@ -2664,6 +2721,7 @@ async function openSongSlot(index) {
 
 async function clearSongSlot(index) {
   const i = index | 0;
+  if (i < 0 || i >= SONG_SLOT_COUNT) return;
   const slots = loadSongSlots();
   if (!slots[i]) return;
   const ok = await showAppDialog({
@@ -2673,7 +2731,11 @@ async function clearSongSlot(index) {
   });
   if (!ok) return;
   slots[i] = null;
-  saveSongSlots(slots);
+  const res = saveSongSlots(slots);
+  if (!res.ok) {
+    reportSongSlotsSaveError(res.reason, "clearSlotTitle");
+    return;
+  }
   if (state.activeSlotIndex === i) {
     state.activeSlotIndex = null;
   }
@@ -3999,7 +4061,7 @@ function cycleSubdiv() {
   const order = [1, 2, 4, 8];
   const i = order.indexOf(normalizeSubdiv(state.subdiv));
   const next = order[(i < 0 ? 1 : i + 1) % order.length];
-  setMeter(state.beats, next);
+  void requestMeter(state.beats, next);
 }
 
 function syncTuningDisplayUi() {
@@ -4268,13 +4330,19 @@ function closeTopUiLayer() {
  * @returns {Promise<boolean>}
  *   true — OK (подтверждение), false — «Отмена» или тап по фону
  */
-function showAppDialog({ title, hint, actionLabel, showCancel = true }) {
+/**
+ * @returns {Promise<true|false|"discard">}
+ * true — основная кнопка; "discard" — secondaryLabel; false — отмена / фон.
+ */
+function showAppDialog({ title, hint, actionLabel, showCancel = true, secondaryLabel = null }) {
   return new Promise((resolve) => {
     const dlg = document.getElementById("app-dialog");
     const titleEl = document.getElementById("app-dialog-title");
     const hintEl = document.getElementById("app-dialog-hint");
     const ok = document.getElementById("app-dialog-ok");
     const cancel = document.getElementById("app-dialog-cancel");
+    const secondary = document.getElementById("app-dialog-secondary");
+    const secondaryWrap = document.getElementById("app-dialog-secondary-wrap");
     if (!dlg || !ok || !cancel) {
       resolve(false);
       return;
@@ -4283,6 +4351,9 @@ function showAppDialog({ title, hint, actionLabel, showCancel = true }) {
     if (hintEl) hintEl.textContent = hint || t("dialogConfirmHint");
     ok.textContent = actionLabel || t("dialogConfirm");
     cancel.hidden = !showCancel;
+    const hasSecondary = !!(secondaryLabel && secondary && secondaryWrap);
+    if (secondaryWrap) secondaryWrap.hidden = !hasSecondary;
+    if (hasSecondary) secondary.textContent = secondaryLabel;
     dlg.hidden = false;
     // Не закрывать тем же жестом, которым открыли (pointerup/click «пробивает» фон)
     let armed = false;
@@ -4293,6 +4364,8 @@ function showAppDialog({ title, hint, actionLabel, showCancel = true }) {
       dlg.onclick = null;
       ok.removeEventListener("click", onOk);
       cancel.removeEventListener("click", onCancel);
+      secondary?.removeEventListener("click", onSecondary);
+      if (secondaryWrap) secondaryWrap.hidden = true;
       resolve(val);
     };
     const onOk = (e) => {
@@ -4305,8 +4378,14 @@ function showAppDialog({ title, hint, actionLabel, showCancel = true }) {
       if (!armed) return;
       done(false);
     };
+    const onSecondary = (e) => {
+      e.stopPropagation();
+      if (!armed) return;
+      done("discard");
+    };
     ok.addEventListener("click", onOk);
     cancel.addEventListener("click", onCancel);
+    if (hasSecondary) secondary.addEventListener("click", onSecondary);
     dlg.onclick = (e) => {
       if (!armed) return;
       if (e.target === dlg) done(false);
@@ -4412,7 +4491,10 @@ function onBrowserFullscreenChange() {
   setStrumExpanded(false);
 }
 
-function setStrumExpanded(on) {
+/** @param {boolean} on
+ *  @param {{ resumeFollow?: boolean }} [opts] resumeFollow — явный user expand / новый старт */
+function setStrumExpanded(on, opts = {}) {
+  if (on && opts.resumeFollow) strum.setFollowPlaying(true);
   strum.setExpanded(on);
   document.getElementById("panel-metro")?.classList.toggle("is-chords-full", !!on);
   const songEl = document.getElementById("status-song");
@@ -4619,7 +4701,7 @@ function syncExpandChrome() {
   syncPlayHighlightMode();
 }
 
-const FINGERING_EDIT_OPTS = { capoFallback: 0, marksExtra: 14, openHitMin: 40, labelGutter: 28, baseFont: 13 };
+const FINGERING_EDIT_OPTS = { capoFallback: 0, marksExtra: 14, editorMarks: true, openHitMin: 40, labelGutter: 28, baseFont: 13 };
 
 /**
  * Song/part: 5 rows if any active form in chordEvents has span ≥ 5, else 4.
@@ -4692,6 +4774,18 @@ function syncFingeringCapoHint() {
     hint.hidden = true;
     hint.textContent = "";
   }
+}
+
+function auditionEditorChord() {
+  const name = state.flagChord;
+  if (!name || name === "—") return;
+  const tuning = tuningById(state.tuningId);
+  const strings = stringsFromFingering({
+    tuningNotes: tuning?.notes,
+    fingering: getFingering(name),
+    capo: state.capo,
+  });
+  void engine.auditionGuitar(strings);
 }
 
 function redrawFingeringEditor() {
@@ -5193,6 +5287,40 @@ function applyBarPattern(bar, pattern) {
   syncEngine();
 }
 
+/** Только один такт — даже при patternsLinked === true. Не трогает флаг linked. */
+function writeOnlyBarPattern(bar, pattern) {
+  altFillPending = false;
+  const p = forMeter(pattern, state.beats, state.subdiv);
+  syncBarPatternsLength();
+  const i = Math.max(0, Math.min(state.barCount - 1, bar | 0));
+  state.barPatterns[i] = p;
+  if (i === 0) state.pattern = p;
+  syncStrumPatterns();
+  persist();
+  syncEngine();
+}
+
+function patternStringForBar(bar) {
+  const i = Math.max(0, Math.min(Math.max(1, state.barCount) - 1, bar | 0));
+  if (Array.isArray(state.barPatterns) && state.barPatterns.length) {
+    return forMeter(state.barPatterns[i] || state.pattern, state.beats, state.subdiv);
+  }
+  return forMeter(state.pattern, state.beats, state.subdiv);
+}
+
+function resolveSelectedChordAt() {
+  const at = state.selectedChordAt;
+  if (!(at >= 0)) return -1;
+  if (!state.chordEvents?.some((e) => e.at === at)) return -1;
+  return at;
+}
+
+function targetBarFromSelectedChord() {
+  const at = resolveSelectedChordAt();
+  if (at < 0) return -1;
+  return Math.floor(at / Math.max(1, stepsPerBar()));
+}
+
 function setPatternsLinked(linked) {
   // Флаг решает только, куда попадёт следующая правка доли.
   // Уже нарисованные такты не заменяются первым и не стираются.
@@ -5672,18 +5800,15 @@ function refreshMetroRanked() {
       const col = document.createElement("div");
       col.className = "all-chord-col";
       for (const line of [majors, minors]) {
-        const theoryName = line[i].chord;
+        // roman+chord из одного объекта basicTriads(viewKeyParts) — как эталон сетки.
+        // Не гоняем через −capo/displayChord(shape): theoryName уже в пространстве текущего вида.
+        const { chord: theoryName, roman } = line[i];
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "chip is-ghost";
-        const shift = pitchShift();
-        const shape = shift && effectiveChordView() === "sounding"
-          ? transposeChord(theoryName, -shift, keyPreferFlat())
-          : theoryName;
-        const spelled = spellForKey(shape);
-        const roman = romanForChord(keyNow.fifths, keyNow.minor, spelled);
-        chip.textContent = `${roman}  ${displayChord(shape)}`;
-        chip.title = spelled;
+        const label = applyGermanDisplay(spellForKey(theoryName));
+        chip.textContent = `${roman}  ${label}`;
+        chip.title = label;
         chip.addEventListener("click", () => pickChord(theoryName));
         col.appendChild(chip);
       }
@@ -6856,8 +6981,9 @@ function makeMeterChip(b, { inMore = false } = {}) {
   chip.textContent = meterLabel(b);
   chip.title = meterLabel(b);
   chip.addEventListener("click", () => {
-    setMeter(b, state.subdiv);
-    if (inMore) setMeterPickerOpen(false);
+    void requestMeter(b, state.subdiv).then((ok) => {
+      if (ok && inMore) setMeterPickerOpen(false);
+    });
   });
   return chip;
 }
@@ -6905,14 +7031,142 @@ function refreshMeters() {
   syncSubdivCycleUi();
 }
 
+/** Normalize beats/subdiv the same way setMeter will apply (incl. ≤32 steps/bar). */
+function resolveMeter(beats, subdiv) {
+  let b = BEATS.includes(beats) ? beats : 4;
+  let s = normalizeSubdiv(subdiv);
+  while (b * s > 32 && s > 1) {
+    s = s === 8 ? 4 : s === 4 ? 2 : 1;
+  }
+  return { beats: b, subdiv: s };
+}
+
+function meterSnapshotForLoss() {
+  const patterns = [];
+  if (!state.patternsLinked && Array.isArray(state.barPatterns) && state.barPatterns.length) {
+    for (const p of state.barPatterns) patterns.push(p || state.pattern || "");
+  } else {
+    patterns.push(state.pattern || "");
+  }
+  const dynamicsRows = [];
+  if (!state.patternsLinked && Array.isArray(state.barDynamics) && state.barDynamics.length) {
+    for (const row of state.barDynamics) dynamicsRows.push(row);
+  } else if (Array.isArray(state.dynamics)) {
+    dynamicsRows.push(state.dynamics);
+  }
+  return { patterns, dynamicsRows, beats: state.beats, fromSub: normalizeSubdiv(state.subdiv) };
+}
+
+function wouldLoseCurrentMeterTo(toSub) {
+  const snap = meterSnapshotForLoss();
+  return wouldLoseMeterDataOnCoarser({
+    patterns: snap.patterns,
+    dynamicsRows: snap.dynamicsRows,
+    beats: snap.beats,
+    fromSub: snap.fromSub,
+    toSub,
+  });
+}
+
+/** Largest candidate < fromSub that resolveMeter keeps as-is and does not lose data. */
+function findSafeCoarserSubdiv(fromSub, beats) {
+  const from = normalizeSubdiv(fromSub);
+  for (const cand of [4, 2, 1]) {
+    if (cand >= from) continue;
+    const eff = resolveMeter(beats, cand);
+    if (eff.beats !== beats || eff.subdiv !== cand) continue;
+    if (wouldLoseCurrentMeterTo(cand)) continue;
+    return cand;
+  }
+  return null;
+}
+
+function subdivGridLabel(subdiv) {
+  const s = normalizeSubdiv(subdiv);
+  if (s === 1) return t("subdivGridQ");
+  if (s === 2) return t("subdivGridE");
+  if (s === 4) return t("subdivGridS");
+  return t("subdivGridT");
+}
+
+let meterChangeBusy = false;
+
+/**
+ * UI entry for meter/subdiv changes. Warns before coarsening that would drop
+ * strokes/dynamics; offers a safe coarser grid when possible.
+ */
+async function requestMeter(beats, subdiv) {
+  if (meterChangeBusy) return false;
+  meterChangeBusy = true;
+  try {
+    const applyResolved = (resolved) => {
+      setMeter(resolved.beats, resolved.subdiv);
+      return true;
+    };
+
+    const planOnce = () => {
+      const current = resolveMeter(state.beats, state.subdiv);
+      const target = resolveMeter(beats, subdiv);
+      if (target.beats === current.beats && target.subdiv === current.subdiv) {
+        return { kind: "noop" };
+      }
+      // Beats change (and any clamp it causes) is out of scope for this warning.
+      if (target.beats !== current.beats) {
+        return { kind: "apply", resolved: target };
+      }
+      if (target.subdiv >= current.subdiv) {
+        return { kind: "apply", resolved: target };
+      }
+      if (!wouldLoseCurrentMeterTo(target.subdiv)) {
+        return { kind: "apply", resolved: target };
+      }
+      const safe = findSafeCoarserSubdiv(current.subdiv, current.beats);
+      return { kind: "warn", current, target, safe };
+    };
+
+    let plan = planOnce();
+    if (plan.kind === "noop") return false;
+    if (plan.kind === "apply") return applyResolved(plan.resolved);
+
+    const dlg = plan.safe != null
+      ? await showAppDialog({
+        title: t("subdivLossTitle"),
+        hint: t("subdivLossHint"),
+        actionLabel: t("subdivGoSafe", { grid: subdivGridLabel(plan.safe) }),
+        secondaryLabel: t("subdivForceAnyway", { grid: subdivGridLabel(plan.target.subdiv) }),
+        showCancel: true,
+      })
+      : await showAppDialog({
+        title: t("subdivLossTitle"),
+        hint: t("subdivLossHint"),
+        actionLabel: t("subdivKeepGrid"),
+        secondaryLabel: t("subdivForceLoss"),
+        showCancel: false,
+      });
+
+    // Re-validate: pattern/dynamics may have changed while the dialog was open.
+    plan = planOnce();
+    if (plan.kind === "noop") return false;
+    if (plan.kind === "apply") return applyResolved(plan.resolved);
+
+    if (plan.safe != null) {
+      if (dlg === true) return applyResolved(resolveMeter(plan.current.beats, plan.safe));
+      if (dlg === "discard") return applyResolved(plan.target);
+      return false;
+    }
+    // No safe grid: primary = keep; secondary = force loss.
+    if (dlg === "discard") return applyResolved(plan.target);
+    return false;
+  } finally {
+    meterChangeBusy = false;
+  }
+}
+
 function setMeter(beats, subdiv) {
   const oldSpb = stepsPerBar();
-  state.beats = BEATS.includes(beats) ? beats : 4;
-  state.subdiv = normalizeSubdiv(subdiv);
-  // Потолок ячеек/такт — 32 (4/4 × 32-е). Крупный размер → понижаем subdiv.
-  while (state.beats * state.subdiv > 32 && state.subdiv > 1) {
-    state.subdiv = state.subdiv === 8 ? 4 : state.subdiv === 4 ? 2 : 1;
-  }
+  const resolved = resolveMeter(beats, subdiv);
+  state.beats = resolved.beats;
+  state.subdiv = resolved.subdiv;
   if (isAllRests(state.pattern)) {
     state.pattern = alternatePattern(state.beats, state.subdiv);
   } else {
@@ -6957,7 +7211,7 @@ function rowHasStroke(pattern) {
   return /[DUMmWwVvPpQqRrSsHh:~]/.test(pattern || "");
 }
 
-/** Направление уже стоящего удара → D или U шаблона. Пустая клетка и арпеджио не трогаются. */
+/** Направление уже стоящего удара → D или U шаблона. Пустая клетка и арпеджиато не трогаются. */
 function setStrokeDirection(ch, want) {
   if (!ch || ch === "-" || ch === "~") return ch;
   const paired = isPairStep(ch);
@@ -7011,6 +7265,10 @@ function syncTapWithMusicUi() {
   }
 }
 
+function syncTapOneBarUi() {
+  if (els.tapOneBar) els.tapOneBar.checked = !!state.tapOneBar;
+}
+
 function setTapWithMusic(on) {
   state.tapWithMusic = !!on;
   if (rhythmTap?.active) {
@@ -7035,6 +7293,67 @@ function setTapWithMusic(on) {
   persist();
 }
 
+const TAP_ONE_BAR_HINT_KEY = "metro-tap-one-bar-hint-hidden";
+let tapOneBarBusy = false;
+
+async function confirmTapOneBarReplace(targetBar) {
+  if (isAllRests(patternStringForBar(targetBar))) return true;
+  if (store.load(TAP_ONE_BAR_HINT_KEY, false) === true) return true;
+  return showDontShowAgainHint({
+    storageKey: TAP_ONE_BAR_HINT_KEY,
+    title: t("tapOneBarWarnTitle"),
+    text: t("tapOneBarWarnText"),
+    showCancel: true,
+  });
+}
+
+function enableRhythmTapOneBar(rt, targetBar) {
+  if (!rt?.active) return;
+  const barLen = Math.max(1, rt.barLen || stepsPerBar());
+  rt.oneBar = true;
+  rt.targetBar = Math.max(0, Math.min(Math.max(1, state.barCount) - 1, targetBar | 0));
+  rt.wrote = false;
+  rt.buf = "-".repeat(barLen);
+}
+
+async function setTapOneBar(on) {
+  if (tapOneBarBusy) return;
+  if (!on) {
+    state.tapOneBar = false;
+    if (rhythmTap?.active) rhythmTap.oneBar = false;
+    syncTapOneBarUi();
+    persist();
+    return;
+  }
+
+  if (rhythmTap?.active) {
+    const targetBar = targetBarFromSelectedChord();
+    if (targetBar < 0) {
+      syncTapOneBarUi();
+      return;
+    }
+    tapOneBarBusy = true;
+    try {
+      const ok = await confirmTapOneBarReplace(targetBar);
+      if (!ok) {
+        syncTapOneBarUi();
+        return;
+      }
+      state.tapOneBar = true;
+      enableRhythmTapOneBar(rhythmTap, targetBar);
+      syncTapOneBarUi();
+      persist();
+    } finally {
+      tapOneBarBusy = false;
+    }
+    return;
+  }
+
+  state.tapOneBar = true;
+  syncTapOneBarUi();
+  persist();
+}
+
 /**
  * Looping tap-rhythm on the Ритм tab (never the BPM overlay).
  * Guided: wood clicks on downbeats until Готово or Tap ритм again.
@@ -7047,11 +7366,30 @@ async function startTapRhythm() {
     commitTapRhythm();
     return;
   }
-  if (!isAllRests(state.pattern)) {
+  // Актуализировать галочки до старта
+  if (els.tapWithMusic) state.tapWithMusic = !!els.tapWithMusic.checked;
+  if (els.tapOneBar) state.tapOneBar = !!els.tapOneBar.checked;
+
+  const oneBar = !!state.tapOneBar;
+  let targetBar = 0;
+  if (oneBar) {
+    targetBar = targetBarFromSelectedChord();
+    if (targetBar < 0) {
+      await showAppDialog({
+        title: t("tapOneBarNeedChordTitle"),
+        hint: t("tapOneBarNeedChord"),
+        actionLabel: t("drumHintOk"),
+        showCancel: false,
+      });
+      return;
+    }
+    const okReplace = await confirmTapOneBarReplace(targetBar);
+    if (!okReplace) return;
+  } else if (!isAllRests(state.pattern)) {
     const ok = await showAppDialog({
-      title: "Запись ритма",
-      hint: "Текущий введённый ритм будет удалён. Чтобы продолжить, нажмите фразу ниже:",
-      actionLabel: "Удалить ритм и начать",
+      title: t("tapRhythmClearTitle"),
+      hint: t("tapRhythmClearHint"),
+      actionLabel: t("tapRhythmClearAction"),
     });
     if (!ok) return;
   }
@@ -7060,9 +7398,7 @@ async function startTapRhythm() {
   els.startStop.classList.remove("is-running");
 
   const barLen = Math.max(1, clearPattern(state.beats, state.subdiv).length);
-  applyPattern("-".repeat(barLen));
-  // Актуализировать галочку «Считать тап…» до старта гида
-  if (els.tapWithMusic) state.tapWithMusic = !!els.tapWithMusic.checked;
+  if (!oneBar) applyPattern("-".repeat(barLen));
   await engine.ensureAudio();
   try { engine.cancelPendingAudio(); } catch { /* ignore */ }
   syncEngine();
@@ -7080,8 +7416,8 @@ async function startTapRhythm() {
     hint.textContent = free
       ? TAP_WITH_MUSIC_HINT()
       : (state.altUp
-        ? "Доля светится в сетке · стрелка как в бое ↓↑"
-        : "Доля светится в сетке · только вниз");
+        ? t("tapRhythmHintGuidedAlt")
+        : t("tapRhythmHintGuidedDown"));
   }
   if (btn) {
     btn.classList.add("is-on");
@@ -7103,7 +7439,14 @@ async function startTapRhythm() {
     clickIndex: 0,
     timer: null,
     raf: 0,
+    oneBar,
+    targetBar: oneBar ? targetBar : 0,
+    wrote: false,
+    buf: "-".repeat(barLen),
   };
+
+  strum.setFollowPlaying(true);
+  strum.setActive(0, oneBar ? targetBar : 0);
 
   if (!free) {
     scheduleRhythmGuide();
@@ -7162,8 +7505,10 @@ function startRhythmPlayhead() {
     const elapsed = heard - cur.audioStart;
     const cell = Math.max(0, Math.floor(elapsed / interval + 1e-4));
     const bars = Math.max(1, state.barCount);
-    const bar = Math.floor(cell / barLen) % bars;
     const step = cell % barLen;
+    const bar = cur.oneBar
+      ? Math.max(0, Math.min(cur.targetBar | 0, bars - 1))
+      : Math.floor(cell / barLen) % bars;
     strum.setActive(step, bar);
     cur.raf = requestAnimationFrame(tickVisual);
   };
@@ -7172,11 +7517,24 @@ function startRhythmPlayhead() {
 
 function writeRhythmCell(rt, idx) {
   const barLen = Math.max(1, rt.barLen);
+  const writeStep = ((idx % barLen) + barLen) % barLen;
   const template = state.altUp
     ? alternatePattern(state.beats, state.subdiv)
     : allDownPattern(state.beats, state.subdiv);
+  const hit = template[writeStep] || "D";
+  if (rt.oneBar) {
+    if (!rt.wrote) {
+      rt.buf = "-".repeat(barLen);
+      rt.wrote = true;
+    }
+    const chars = String(rt.buf || "").padEnd(barLen, "-").slice(0, barLen).split("");
+    chars[writeStep] = hit;
+    rt.buf = chars.join("");
+    writeOnlyBarPattern(rt.targetBar | 0, rt.buf);
+    return;
+  }
   const chars = (state.pattern || "").padEnd(barLen, "-").slice(0, barLen).split("");
-  chars[idx] = template[idx] || "D";
+  chars[writeStep] = hit;
   applyPattern(chars.join(""));
 }
 
@@ -7200,6 +7558,7 @@ function recordRhythmTap() {
       rt.originSet = true;
       rt.audioStart = heard;
       idx = 0;
+      strum.setFollowPlaying(true);
       startRhythmPlayhead();
     } else {
       const elapsed = heard - rt.audioStart - trim;
@@ -7218,16 +7577,18 @@ function recordRhythmTap() {
 
 function commitTapRhythm() {
   if (!rhythmTap?.active) return;
-  const empty = isAllRests(state.pattern);
+  const empty = rhythmTap.oneBar
+    ? !rhythmTap.wrote
+    : isAllRests(state.pattern);
   stopTapRhythm(false);
   const hint = $("rhythm-tap-hint");
   if (hint) {
     hint.hidden = false;
     hint.textContent = empty
-      ? "Ничего не записано — попробуйте ещё раз"
+      ? t("tapRhythmEmpty")
       : (state.editStrokes
-        ? "Ритм записан · лишнее уберите тапом по клетке"
-        : "Ритм записан · «Удары» — править клетки");
+        ? t("tapRhythmSavedEdit")
+        : t("tapRhythmSavedStrokes"));
   }
 }
 
@@ -7248,7 +7609,7 @@ function stopTapRhythm(cancelled) {
     const hint = $("rhythm-tap-hint");
     if (hint) {
       hint.hidden = false;
-      hint.textContent = "Протап отменён";
+      hint.textContent = t("tapRhythmCancelled");
     }
   }
 }
@@ -7623,12 +7984,21 @@ async function runCountIn(signal) {
   return metroAt;
 }
 
-function setMetroPlaying(on) {
+/** @param {boolean} on
+ *  @param {{ mediaState?: "playing"|"paused"|"stopped" }} [opts] */
+function setMetroPlaying(on, opts = {}) {
   const playing = !!on;
+  const mediaState = opts.mediaState || (playing ? "playing" : "stopped");
   document.getElementById("panel-metro")?.classList.toggle("is-playing", playing);
   document.querySelector(".app")?.classList.toggle("is-playing", playing);
-  try { window.MetroNative?.setPlaybackActive?.(playing); } catch { /* браузер без моста */ }
-  publishBrowserMedia(playing);
+  try {
+    if (typeof window.MetroNative?.setPlaybackState === "function") {
+      window.MetroNative.setPlaybackState(mediaState);
+    } else {
+      window.MetroNative?.setPlaybackActive?.(playing);
+    }
+  } catch { /* браузер без моста */ }
+  publishBrowserMedia(mediaState);
   try {
     const fx = window.__metroStudio?.effects;
     const m = fx?.getMode?.();
@@ -7637,8 +8007,8 @@ function setMetroPlaying(on) {
   } catch { /* */ }
 }
 
-function stopMetroUi() {
-  setMetroPlaying(false);
+function stopMetroUi(opts = {}) {
+  setMetroPlaying(false, { mediaState: opts.mediaState || "stopped" });
   countInAbort?.abort();
   countInAbort = null;
   hideCountInOverlay();
@@ -7718,15 +8088,18 @@ async function startMetroFromSeek(info) {
   clearRangeDraft();
   els.startStop.textContent = t("stopPlay");
   els.startStop.classList.add("is-running");
-  els.metroStatus.textContent = "Идёт";
+  els.metroStatus.textContent = t("playing");
   setMetroPlaying(true);
   await engine.startFrom(step, bar);
   ensureTempoReadout();
 }
 
 const DRUM_HINT_KEY = "drumHintHide";
+const GUITAR_HINT_KEY = "guitarHintHide";
 const FX_HINT_KEY = "fxHintHide";
 const VIBE_HINT_KEY = "vibeDeviceHintHide";
+const VOLUME_BOOST_HINT_KEY = "metro-volume-boost-hint-hidden";
+let volumeBoostHintInFlight = false;
 
 function isMetroNativeApp() {
   try {
@@ -7773,8 +8146,9 @@ let closeDrumHint = null;
 /**
  * Общая плашка с чекбоксом «Больше не показывать» (#drum-hint).
  * Флаг в localStorage пишется только если галочка отмечена при OK.
+ * @returns {Promise<boolean>} true при OK, false при Cancel / фоне / Back.
  */
-function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false } = {}) {
+function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false, showCancel = false } = {}) {
   return new Promise((resolve) => {
     const dlg = document.getElementById("drum-hint");
     const titleEl = document.getElementById("drum-hint-title");
@@ -7782,8 +8156,9 @@ function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false } 
     const hideLabel = document.getElementById("drum-hint-hide-label");
     const hide = document.getElementById("drum-hint-hide");
     const ok = document.getElementById("drum-hint-ok");
+    const cancel = document.getElementById("drum-hint-cancel");
     if (!dlg || !ok) {
-      resolve();
+      resolve(false);
       return;
     }
     if (titleEl) titleEl.textContent = title || "";
@@ -7791,19 +8166,26 @@ function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false } 
     if (hideLabel) hideLabel.textContent = t("drumHintHide");
     if (hide) hide.checked = false;
     ok.textContent = t("drumHintOk");
+    if (cancel) {
+      cancel.hidden = !showCancel;
+      cancel.textContent = t("cancel");
+    }
     dlg.hidden = false;
     let armed = false;
     const armTimer = setTimeout(() => { armed = true; }, 280);
-    const done = () => {
+    const finish = (confirmed) => {
       clearTimeout(armTimer);
       closeDrumHint = null;
-      // Без галочки ключ не трогаем — плашка снова появится в следующий раз.
-      if (hide?.checked && storageKey) store.save(storageKey, true);
+      // Без галочки / без OK ключ не трогаем — плашка снова появится.
+      if (confirmed && hide?.checked && storageKey) store.save(storageKey, true);
       dlg.hidden = true;
+      if (cancel) cancel.hidden = true;
       ok.removeEventListener("click", onOk);
-      resolve();
+      cancel?.removeEventListener("click", onCancel);
+      dlg.onclick = null;
+      resolve(!!confirmed);
     };
-    closeDrumHint = done;
+    closeDrumHint = () => finish(false);
     const onOk = (e) => {
       e.stopPropagation();
       if (!armed) return;
@@ -7812,9 +8194,21 @@ function showDontShowAgainHint({ storageKey, title, text, unlockAudio = false } 
         // пока WebView ещё считает это действием пользователя.
         try { engine.unlockFromGesture(); } catch { /* */ }
       }
-      done();
+      finish(true);
+    };
+    const onCancel = (e) => {
+      e.stopPropagation();
+      if (!armed) return;
+      finish(false);
     };
     ok.addEventListener("click", onOk);
+    if (showCancel && cancel) cancel.addEventListener("click", onCancel);
+    if (showCancel) {
+      dlg.onclick = (e) => {
+        if (!armed) return;
+        if (e.target === dlg) finish(false);
+      };
+    }
   });
 }
 
@@ -7824,6 +8218,22 @@ function showDrumHint() {
     title: t("drumHintTitle"),
     text: t("drumHintText"),
     unlockAudio: true,
+  });
+}
+
+/** Первое включение гитары на динамике телефона. В браузере без моста молчим. */
+let guitarHintInFlight = false;
+function maybeGuitarHint() {
+  if (guitarHintInFlight) return Promise.resolve();
+  if (store.load(GUITAR_HINT_KEY, false) === true) return Promise.resolve();
+  if (externalAudioConnected() !== false) return Promise.resolve();
+  guitarHintInFlight = true;
+  return showDontShowAgainHint({
+    storageKey: GUITAR_HINT_KEY,
+    title: t("guitarHintTitle"),
+    text: t("guitarHintText"),
+  }).finally(() => {
+    guitarHintInFlight = false;
   });
 }
 
@@ -7892,7 +8302,18 @@ async function maybeFxHint() {
   });
 }
 
-/** Клавиша play/pause в браузере и кнопка гарнитуры: та же сессия, что видит Chrome. */
+const BROWSER_MEDIA_ACTIONS = ["play", "pause", "stop"];
+
+function clearBrowserMediaHandlers() {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  for (const action of BROWSER_MEDIA_ACTIONS) {
+    try { session.setActionHandler(action, null); } catch { /* */ }
+  }
+  session.__metroBound = false;
+}
+
+/** Клавиша play/pause в браузере (на APK BT ведёт native MediaSession). */
 function bindBrowserMediaSession() {
   const session = navigator.mediaSession;
   if (!session || session.__metroBound) return;
@@ -7908,18 +8329,52 @@ function bindBrowserMediaSession() {
   bind("stop", "stop");
 }
 
-function publishBrowserMedia(playing) {
-  bindBrowserMediaSession();
+/**
+ * @param {boolean|"playing"|"paused"|"stopped"} state
+ * APK: browser не претендует (none + handlers off).
+ * Web: playing / paused(+play handler) / stopped(none).
+ */
+function publishBrowserMedia(state) {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  const kind = state === true || state === "playing"
+    ? "playing"
+    : state === "paused"
+      ? "paused"
+      : "stopped";
   try {
-    if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    if (IS_MOBILE_APP) {
+      // APK: только native MediaSession — browser не конкурирует в шторке/BT.
+      clearBrowserMediaHandlers();
+      try { session.metadata = null; } catch { /* */ }
+      session.playbackState = "none";
+      return;
+    }
+    if (kind === "playing") {
+      bindBrowserMediaSession();
+      session.playbackState = "playing";
+      return;
+    }
+    if (kind === "paused") {
+      bindBrowserMediaSession();
+      session.playbackState = "paused";
+      return;
+    }
+    clearBrowserMediaHandlers();
+    try { session.metadata = null; } catch { /* */ }
+    session.playbackState = "none";
   } catch { /* */ }
 }
 
-/** Кнопка колонки / гарнитуры: play только со стопа, pause и stop только гасят. */
+/** Кнопка колонки / гарнитуры / browser media keys. */
 window.__metroMedia = (cmd) => {
   const going = !!(engine.running || countInAbort);
-  if (cmd === "pause" || cmd === "stop") {
-    if (going) stopMetroUi();
+  if (cmd === "pause") {
+    if (going) stopMetroUi({ mediaState: "paused" });
+    return;
+  }
+  if (cmd === "stop") {
+    if (going) stopMetroUi({ mediaState: "stopped" });
     return;
   }
   if (!going) toggleMetro();
@@ -8001,8 +8456,11 @@ async function startMetro() {
   els.startStop.textContent = t("stopPlay");
   els.startStop.classList.add("is-running");
   setMetroPlaying(true);
-  setStrumExpanded(true);
-  requestPlayFullscreen();
+  strum.setFollowPlaying(true);
+  if (state.expandOnStart) {
+    setStrumExpanded(true, { resumeFollow: true });
+    requestPlayFullscreen();
+  }
 
   // Первый await. ensureAudio до своего ожидания успевает вызвать resume()
   // и отдать в динамик ненулевой буфер, пока жест Старта ещё жив.
@@ -8011,7 +8469,7 @@ async function startMetro() {
 
   let metroAt = null;
   if (state.countIn) {
-    els.metroStatus.textContent = "Подготовка…";
+    els.metroStatus.textContent = t("preparing");
     const ac = new AbortController();
     countInAbort = ac;
     try {
@@ -8033,7 +8491,7 @@ async function startMetro() {
     await engine.startFrom(0, 0, { at: metroAt });
   }
   ensureTempoReadout();
-  els.metroStatus.textContent = "Идёт";
+  els.metroStatus.textContent = t("playing");
 }
 
 function wire() {
@@ -8185,6 +8643,9 @@ function wire() {
     });
   }
   if (els.fingeringClose) els.fingeringClose.addEventListener("click", () => closeFingeringEditor());
+  if (els.fingeringAudition) {
+    els.fingeringAudition.addEventListener("click", () => auditionEditorChord());
+  }
   if (els.fingeringSave) els.fingeringSave.addEventListener("click", () => saveFingeringEditor());
   if (els.fingeringClear) els.fingeringClear.addEventListener("click", () => clearFingeringEditor());
   if (els.fingeringShapeLabel) {
@@ -8392,9 +8853,11 @@ function wire() {
   }
   if (els.strumExpandBtn) {
     els.strumExpandBtn.addEventListener("click", () => {
-      setStrumExpanded(!strum.expanded);
+      const next = !strum.expanded;
+      setStrumExpanded(next, next ? { resumeFollow: true } : undefined);
     });
   }
+  if (els.strumScroll) strum.bindFollowScroll(els.strumScroll);
   if (els.strumEditStrokes) {
     els.strumEditStrokes.addEventListener("click", () => {
       setEditStrokes(true);
@@ -8456,9 +8919,11 @@ function wire() {
     });
   };
   bindToggle(els.guitarSoundToggle, (on) => {
+    const turnedOn = on && !state.guitarSound;
     state.guitarSound = on;
     persist();
     syncEngine();
+    if (turnedOn) void maybeGuitarHint();
   });
   bindToggle(els.strokeVolumeFill, (on) => {
     state.strokeVolumeFill = on;
@@ -8468,24 +8933,42 @@ function wire() {
     }
     persist();
   });
-  const applyMasterVolume = (raw) => {
-    const n = Math.max(0, Math.min(200, Math.round(Number(raw) / 5) * 5));
-    state.masterVolume = n;
+  const applyMasterVolume = (raw, { fromUser = false } = {}) => {
+    const prev = state.masterVolume;
+    const next = Math.max(0, Math.min(200, Math.round(Number(raw) / 5) * 5));
+    state.masterVolume = next;
     const slider = document.getElementById("master-volume");
-    if (slider) slider.value = String(n);
+    if (slider) slider.value = String(next);
     const pct = document.getElementById("master-volume-pct");
-    if (pct) pct.textContent = `${n}%`;
-    engine.setMasterVolume(n);
+    if (pct) pct.textContent = `${next}%`;
+    engine.setMasterVolume(next);
     persist({ soft: true });
+    // Hint only on user-driven ≤100 → >100; never block/rollback apply; no restore-on-load.
+    if (
+      fromUser
+      && prev <= 100
+      && next > 100
+      && !volumeBoostHintInFlight
+      && store.load(VOLUME_BOOST_HINT_KEY, false) !== true
+    ) {
+      volumeBoostHintInFlight = true;
+      void showDontShowAgainHint({
+        storageKey: VOLUME_BOOST_HINT_KEY,
+        title: t("volumeBoostWarnTitle"),
+        text: t("volumeBoostWarnText"),
+      }).finally(() => {
+        volumeBoostHintInFlight = false;
+      });
+    }
   };
   document.getElementById("master-volume")?.addEventListener("input", (e) => {
-    applyMasterVolume(e.target.value);
+    applyMasterVolume(e.target.value, { fromUser: true });
   });
   // Штрих на 100%: тап возвращает номинал (без подписи «100»).
   document.getElementById("master-volume-100")?.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    applyMasterVolume(100);
+    applyMasterVolume(100, { fromUser: true });
   });
   bindToggle(els.elClickWholes, setClickWholes);
   bindToggle(els.elClickSelected, setClickSelected);
@@ -8614,6 +9097,12 @@ function wire() {
     void startLatencyCal();
   });
   bindToggle(els.tapWithMusic, setTapWithMusic);
+  if (els.tapOneBar) {
+    els.tapOneBar.checked = !!state.tapOneBar;
+    els.tapOneBar.addEventListener("change", () => {
+      void setTapOneBar(!!els.tapOneBar.checked);
+    });
+  }
   if (els.tapOverlayClose) {
     els.tapOverlayClose.addEventListener("click", () => closeTapOverlay());
   }
@@ -9113,6 +9602,7 @@ async function init() {
   requestAnimationFrame(() => fitTabPopover());
   window.addEventListener("resize", () => fitTabPopover());
   syncTapWithMusicUi();
+  syncTapOneBarUi();
   setStrumExpanded(false);
   syncPlayHighlightMode();
   syncEngine();
@@ -9210,11 +9700,14 @@ async function init() {
   bindSelectHint();
   const bootErr = document.getElementById("boot-error");
   if (bootErr) bootErr.hidden = true;
+  // Splash stays hidden until i18n is applied (no RU→EN flash).
+  // resolveStartupLang → initLang already ran at state init; applyDomI18n above.
   const splash = document.getElementById("welcome-splash");
   const welcomeKey = "metro-welcome-seen";
   let seen = false;
   try { seen = localStorage.getItem(welcomeKey) === "1"; } catch { /* */ }
   if (splash && !seen) {
+    applyDomI18n();
     splash.hidden = false;
     document.getElementById("welcome-continue")?.addEventListener("click", () => {
       splash.hidden = true;

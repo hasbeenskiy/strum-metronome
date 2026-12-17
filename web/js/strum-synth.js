@@ -156,14 +156,14 @@ function voiceOf(recipe, fret, bright, muted) {
   const L = lengthRatio(fret);
   const b = bright > 0 ? bright : 1;
   const B = recipe.B * (1 / (L * L));
-  const t60 = muted ? 0.07 : recipe.t60 * (0.35 + 0.65 * L);
+  const t60 = muted ? 0.05 : recipe.t60 * (0.35 + 0.65 * L);
   let pole = recipe.pole - (b - 1) * 0.14 - (1 - L) * 0.06 - (muted ? 0 : 0.05);
   pole = Math.max(0.12, Math.min(0.86, pole));
   const pick = recipe.pick * (0.75 + 0.25 * b) * (muted ? 1.15 : 1 + (1 - L) * 0.18);
   const h2 = (muted ? recipe.h2 * 0.9 : recipe.h2 * 1.15) * (0.82 + 0.18 * b);
   const h3 = (muted ? recipe.h3 * 0.7 : recipe.h3 * 1.15) * (0.8 + 0.2 * b);
   const zip = recipe.wound && !muted ? recipe.zip : (recipe.wound ? recipe.zip * 0.45 : 0);
-  const body = fret === 0 && !muted ? 0.82 : (muted ? 0.25 : 0.55);
+  const body = fret === 0 && !muted ? 0.82 : (muted ? 1 : 0.55);
   return { B, t60, pole, pick, h2, h3, zip, body, wound: !!recipe.wound };
 }
 
@@ -188,7 +188,7 @@ export function renderString(sampleRate, spec, { muted = false, bright = 1, limi
   // Ладонь: u = 0 на толстой ми, u = 1 на тонкой. Срез и хвост падают плавно.
   const palmU = Math.max(0, Math.min(5, spec.index | 0)) / 5;
   const palmT60 = 0.15 - 0.11 * palmU;
-  const natural = muted ? 0.09 : choked ? palmT60 : Math.min(2.4, Math.max(0.35, voice.t60 * 0.72));
+  const natural = muted ? 0.065 : choked ? palmT60 : Math.min(2.4, Math.max(0.35, voice.t60 * 0.72));
   const dur = limit > 0 ? Math.min(natural, limit) : natural;
   const n = Math.max(1, Math.floor(sr * dur));
   const data = new Float32Array(n);
@@ -223,9 +223,23 @@ export function renderString(sampleRate, spec, { muted = false, bright = 1, limi
   let zipLp = 0;
   const zipHz = sticky ? 5600 : 3200;
   const zipA = 1 - Math.exp((-2 * Math.PI * zipHz) / sr);
-  const pickHz = !sticky && !muted && !choked && !speaker ? 9000 : 6500;
+  // Глухой бой: срез только щелчка, логарифм от 2 кГц (толстая) до 7 кГц (тонкая).
+  const pickHz = muted
+    ? 2000 * (3.5 ** (Math.max(0, Math.min(5, spec.index | 0)) / 5))
+    : (!sticky && !choked && !speaker ? 9000 : 6500);
   const pickA = 1 - Math.exp((-2 * Math.PI * pickHz) / sr);
   let seed = (Math.round(hz * 100) + (spec.index | 0) * 97 + (muted ? 13 : 0)) >>> 0;
+  const tone = muted ? 0.06 : 1;
+  // Щелчок глухого — это производная шума, ниже ~200 Гц его нет.
+  // Корпус и толстые струны кормим отдельным коротким низом, не петлёй струны.
+  const stringU = Math.max(0, Math.min(5, spec.index | 0)) / 5;
+  const bodyDrive = muted ? new Float32Array(n) : null;
+  const bodyN = muted ? Math.round(sr * 0.014) : 0;
+  const bodyAmp = muted ? 8 * (1 - 0.55 * stringU) : 0;
+  let bodyLp = 0;
+  const bodyA = 1 - Math.exp((-2 * Math.PI * 180) / sr);
+  const thumpN = muted ? Math.min(Math.round(sr * 0.02), Math.max(toneN, Math.round(sr / hz))) : 0;
+  const thumpAmp = muted ? (1 - stringU) * (1 - stringU) * 0.85 : 0;
 
   for (let i = 0; i < n; i++) {
     const t = i / sr;
@@ -234,7 +248,7 @@ export function renderString(sampleRate, spec, { muted = false, bright = 1, limi
       const env = Math.sin((Math.PI * i) / toneN);
       exc += (Math.sin(2 * Math.PI * hz * t)
         + h2 * Math.sin(2 * Math.PI * f2 * t)
-        + h3 * Math.sin(2 * Math.PI * f3 * t)) * env;
+        + h3 * Math.sin(2 * Math.PI * f3 * t)) * env * tone;
     }
     if (i < pickN) {
       seed = lcg(seed);
@@ -246,6 +260,12 @@ export function renderString(sampleRate, spec, { muted = false, bright = 1, limi
       exc += pickLp2 * (1 - i / pickN) * voice.pick * pickGain;
     } else if (prev !== 0 && i === pickN) {
       prev = 0;
+    }
+    if (muted && i < bodyN) {
+      seed = lcg(seed);
+      const w = seed / 4294967296 * 2 - 1;
+      bodyLp += bodyA * (w - bodyLp);
+      bodyDrive[i] = bodyLp * (1 - i / bodyN) * bodyAmp;
     }
     if (i < zipN) {
       seed = lcg(seed);
@@ -292,14 +312,19 @@ export function renderString(sampleRate, spec, { muted = false, bright = 1, limi
   const slapGain = 0.16;
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
+    const drive = data[i] + (bodyDrive ? bodyDrive[i] : 0);
     let box = 0;
-    for (let b = 0; b < modes.length; b++) box += resonatorTick(modes[b], data[i]);
+    for (let b = 0; b < modes.length; b++) box += resonatorTick(modes[b], drive);
     const mixed = data[i] + box;
     const hp = mixed - xm1 + 0.995 * hp1;
     xm1 = mixed;
     hp1 = hp;
     if (!choked) {
-      out[i] = hp;
+      let y = hp;
+      if (thumpAmp > 0 && i < thumpN) {
+        y += Math.sin((2 * Math.PI * hz * i) / sr) * Math.sin((Math.PI * i) / thumpN) * thumpAmp;
+      }
+      out[i] = y;
       continue;
     }
     let y = biquadTick(palmLp, hp);
@@ -436,7 +461,7 @@ export function strokeLead(strings, step, cellSec = 0.25) {
   const kind = strokeKind(step);
   if (!kind) return 0;
   const cell = Math.max(0.02, Number(cellSec) || 0.25);
-  const rake = rakeSpan(liveStrings(strings).length, cell, kind.muted ? 0.016 : 0.046);
+  const rake = rakeSpan(liveStrings(strings).length, cell, kind.muted ? 0.04 : 0.046);
   const lead = strumLead(rake, { up: kind.direction === "up", muted: kind.muted, wave: kind.wave, pm: !!kind.pm });
   const align = !kind.muted && !kind.wave && rake > 0 ? rake * 0.33 : 0;
   return Math.max(0, lead - align);
@@ -454,7 +479,7 @@ function pushPass(events, ordered, { offset0, rake, gain, bright, muted, dig = f
       fret: Math.max(0, s.fret | 0),
       midi: s.midi,
       offset: offset0 + gap * i,
-      gain: gain * (1 - i * 0.055) * treble,
+      gain: gain * (1 - i * (muted ? 0.12 : 0.055)) * treble,
       bright,
       muted: !!muted,
       dig: !!dig,
@@ -527,7 +552,7 @@ export function strumEvents(strings, {
     return events;
   }
 
-  const rake = rakeSpan(lowToHigh.length, cell, muted ? 0.016 : 0.046);
+  const rake = rakeSpan(lowToHigh.length, cell, muted ? 0.04 : 0.046);
   // Одинаковый сдвиг D и U: pre-roll вниз (rake×0.33). Баланс 0.33/0.065 не меняется.
   // Глухой шлепок strumLead и так даёт 0 — align для muted тоже 0.
   const align = !muted && rake > 0 ? rake * 0.33 : 0;

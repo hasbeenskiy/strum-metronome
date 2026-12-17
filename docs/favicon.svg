@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Metronome">
+  <path fill="#FFFFFF" d="M0,0 H108 V108 H0 Z"/>
+  <path fill="#F1F7F4" d="M45,28 Q45,25 48,25 H60 Q63,25 63.5,28 L73,80 Q73.8,84 69.5,84 H38.5 Q34.2,84 35,80 Z"/>
+  <path fill="none" stroke="#1F6F5B" stroke-width="4.2" stroke-linejoin="round" d="M45,28 Q45,25 48,25 H60 Q63,25 63.5,28 L73,80 Q73.8,84 69.5,84 H38.5 Q34.2,84 35,80 Z"/>
+  <path fill="none" stroke="#9BBFB2" stroke-width="2.6" stroke-linecap="round" d="M42,75 H66"/>
+  <path fill="#141816" d="M61.8,24.5 L48.2,65.5 L52.8,67.0 L66.4,26.0 Q64.1,23.3 61.8,24.5 Z"/>
+  <path fill="#1F6F5B" d="M48.2,65.5 L46.2,75.0 L52.8,67.0 Z"/>
+  <path fill="#FFFFFF" stroke="#141816" stroke-width="2.4" stroke-linejoin="round" d="M51.2,47.2 L61.2,50.5 L59.7,55.0 L49.7,51.7 Z"/>
+</svg>

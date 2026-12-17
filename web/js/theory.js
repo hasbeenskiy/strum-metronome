@@ -951,13 +951,14 @@ const SIG_FLATS = ["Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Fb"];
 
 /**
  * Знаки при ключе. preferFlat: true=♭, false=♯, null=авто по стороне круга.
+ * Авто: i≥7 как на пикере/каноне (Db, Bbm → ♭), i≤6 → ♯ (F#, D#m).
  * Принудительный режим респеллит те же ступени (Bb→A# и т.п.).
  */
 export function keySignatureNotes(fifthsIndex, preferFlat) {
   const i = wrap12(fifthsIndex);
   if (i === 0) return { kind: "none", notes: [] };
 
-  const autoFlat = i >= 8;
+  const autoFlat = i >= 7;
   const useFlat = preferFlat === true
     ? true
     : preferFlat === false
@@ -1139,17 +1140,20 @@ export function forMeter(pattern, beats, subdiv) {
  * Перенос чисел по тем же клеткам, что forMeter переносит стрелки.
  * Пустая клетка — null (шаблон). Длина всегда равна шагам такта.
  */
+/** Same semantics as remapStepValues: null/"" = template; 0–100 (incl. 0) = set. */
+export function cleanDynamicsValue(v) {
+  if (v == null || v === "") return null;
+  const num = Number(v);
+  return Number.isFinite(num) ? Math.max(0, Math.min(100, Math.round(num))) : null;
+}
+
 export function remapStepValues(values, beats, subdiv) {
   subdiv = normalizeSubdiv(subdiv);
   beats = Math.max(2, beats);
   const n = Math.max(2, Math.min(MAX_STEPS_PER_BAR, beats * subdiv));
   const src = Array.isArray(values) ? values : [];
   const len = src.length;
-  const clean = (v) => {
-    if (v == null || v === "") return null;
-    const num = Number(v);
-    return Number.isFinite(num) ? Math.max(0, Math.min(100, Math.round(num))) : null;
-  };
+  const clean = cleanDynamicsValue;
   if (len === n) return src.slice(0, n).map(clean);
   let oldSub = 1;
   if (len > 0 && len % beats === 0) {
@@ -1182,6 +1186,64 @@ export function remapStepValues(values, beats, subdiv) {
   }
   while (out.length < n) out.push(null);
   return out.slice(0, n);
+}
+
+const PATTERN_CONTENT_RE = /[DUMmWwVvPpQqRrSsHh:~]/;
+
+/**
+ * True if coarsening fromSub → toSub would drop sounding pattern cells
+ * (same keep rule as forMeter when oldSub > subdiv).
+ */
+export function wouldLosePatternOnCoarser(pattern, beats, fromSub, toSub) {
+  fromSub = normalizeSubdiv(fromSub);
+  toSub = normalizeSubdiv(toSub);
+  beats = Math.max(2, beats);
+  if (fromSub <= toSub) return false;
+  const group = fromSub / toSub;
+  if (!Number.isInteger(group) || group <= 1) return false;
+  const src = String(pattern || "").replace(/[^DUMmWwVvPpQqRrSsHh:~-]/g, "");
+  for (let b = 0; b < beats; b++) {
+    for (let s = 0; s < fromSub; s++) {
+      if (s % group === 0) continue;
+      const idx = b * fromSub + s;
+      const c = idx < src.length ? src[idx] : "-";
+      if (PATTERN_CONTENT_RE.test(c)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True if coarsening would drop a set dynamics cell (clean != null, including 0).
+ */
+export function wouldLoseDynamicsOnCoarser(values, beats, fromSub, toSub) {
+  fromSub = normalizeSubdiv(fromSub);
+  toSub = normalizeSubdiv(toSub);
+  beats = Math.max(2, beats);
+  if (fromSub <= toSub) return false;
+  const group = fromSub / toSub;
+  if (!Number.isInteger(group) || group <= 1) return false;
+  const src = Array.isArray(values) ? values : [];
+  if (!src.length) return false;
+  for (let b = 0; b < beats; b++) {
+    for (let s = 0; s < fromSub; s++) {
+      if (s % group === 0) continue;
+      const idx = b * fromSub + s;
+      if (cleanDynamicsValue(src[idx]) != null) return true;
+    }
+  }
+  return false;
+}
+
+/** Patterns + dynamics rows: any loss on coarsening. */
+export function wouldLoseMeterDataOnCoarser({ patterns = [], dynamicsRows = [], beats, fromSub, toSub }) {
+  for (const p of patterns) {
+    if (wouldLosePatternOnCoarser(p, beats, fromSub, toSub)) return true;
+  }
+  for (const row of dynamicsRows) {
+    if (wouldLoseDynamicsOnCoarser(row, beats, fromSub, toSub)) return true;
+  }
+  return false;
 }
 
 export function cycleStep(step) {

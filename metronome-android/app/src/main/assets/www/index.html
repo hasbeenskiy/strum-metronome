@@ -4,7 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#e9eee9" />
+  <meta name="color-scheme" content="only light" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Strum Metronome" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Умный Блокнот-Метроном</title>
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="stylesheet" href="styles.css" />
@@ -65,10 +70,10 @@
   </div>
   <div id="welcome-splash" class="welcome-splash" hidden>
     <div class="welcome-card">
-      <h1>Умный Блокнот-Метроном — продвинутый метроном</h1>
-      <p>Редактор пустой: встроенных песен нет. Разборы хранятся только на этом устройстве. Если удалить приложение, данные сотрутся.</p>
-      <p>За то, что вы публикуете — картинки, видео, разборы — отвечаете вы.</p>
-      <button type="button" class="chip is-on" id="welcome-continue">Продолжить</button>
+      <h1 data-i18n="welcomeTitle">Умный Блокнот-Метроном — продвинутый метроном</h1>
+      <p data-i18n="welcomeBodyLocal">Редактор пустой: встроенных песен нет. Разборы хранятся только на этом устройстве. Если удалить приложение, данные сотрутся.</p>
+      <p data-i18n="welcomeBodyShare">Вы сами решаете, чем делиться и где публиковать свои разборы.</p>
+      <button type="button" class="chip is-on" id="welcome-continue" data-i18n="welcomeContinue">Продолжить</button>
     </div>
   </div>
   <noscript>
@@ -187,11 +192,17 @@
               <span class="tap-ring tap-ring-core"></span>
             </button>
             <div class="tap-rhythm-side">
-              <button type="button" class="chip" id="pattern-tap-rhythm" data-i18n="startMetronome">Начать простукивание ритма</button>
-              <label class="toggle tap-with-music" for="tap-with-music">
-                <span data-i18n="tapFirstClick">Считать тап первым кликом</span>
-                <input type="checkbox" id="tap-with-music" />
-              </label>
+              <div class="tap-rhythm-controls">
+                <button type="button" class="chip" id="pattern-tap-rhythm" data-i18n="startMetronome">Начать простукивание ритма</button>
+                <label class="toggle tap-rhythm-toggle" for="tap-with-music">
+                  <input type="checkbox" id="tap-with-music" />
+                  <span data-i18n="tapFirstClick">Считать тап первым кликом</span>
+                </label>
+                <label class="toggle tap-rhythm-toggle" for="tap-one-bar">
+                  <input type="checkbox" id="tap-one-bar" />
+                  <span data-i18n="tapOneBar">Только один такт</span>
+                </label>
+              </div>
               <p class="hint" id="rhythm-tap-hint" hidden></p>
             </div>
           </div>
@@ -208,7 +219,7 @@
           </div>
           <button type="button" class="btn-tap" id="bpm-tap">Tap BPM</button>
           <p class="hint bpm-tap-hint" id="bpm-tap-hint" hidden></p>
-          <button type="button" class="chip is-ghost tempo-detail-btn" id="tempo-detail-btn" aria-expanded="false" aria-controls="tempo-detail" data-i18n="tempoFloat">Плавающий темп</button>
+          <button type="button" class="chip is-ghost tempo-detail-btn" id="tempo-detail-btn" aria-expanded="false" aria-controls="tempo-detail" data-i18n="tempoFloat">Переменный темп</button>
           <div id="tempo-detail" hidden>
             <p class="hint tempo-silence"><span data-i18n="tempoPlay">Играть</span> <input id="play-bars" type="number" min="0" max="32" value="0" /> <span data-i18n="tempoBarsThen">тактов, потом тишина</span> <input id="mute-bars" type="number" min="0" max="32" value="0" /><span data-i18n="tempoLoopZero">. По кругу. 0 — без пауз.</span></p>
             <div class="tempo-silence-live" id="tempo-silence-live" hidden>
@@ -297,7 +308,7 @@
           </div>
           <div class="tap-latency" style="margin-top:8px">
             <label for="tap-latency"><span data-i18n="tapLatency">Задержка тапа, мс</span></label>
-            <input id="tap-latency" type="number" inputmode="numeric" min="0" max="250" step="10" value="0" />
+            <input id="tap-latency" type="number" inputmode="numeric" min="0" max="250" step="1" value="0" />
             <button type="button" class="chip" id="tap-latency-cal" data-i18n="tapCalibrate">Калибровать</button>
           </div>
         </div>
@@ -384,6 +395,7 @@
           <p class="hint" style="text-align:left;margin:4px 0" data-i18n="fingeringEditHint">Тап по ладу — палец · ещё раз — снять · над порожком — ○ / ×</p>
           <div class="fingering-chart-col">
             <canvas id="fingering-edit-diag" class="fingering-edit-diag" width="160" height="220" data-i18n-aria="fingeringEditAria" aria-label="Редактор аппликатуры"></canvas>
+            <button type="button" id="fingering-audition" class="fingering-audition" aria-label="Play">▶</button>
             <button type="button" class="chip is-ghost" id="fingering-close" data-i18n="close">Закрыть</button>
           </div>
           <div class="chip-row" id="fingering-strings" hidden></div>
@@ -478,6 +490,7 @@
       <p class="app-dialog-action-wrap">
         <button type="button" class="app-dialog-action" id="drum-hint-ok">Понятно</button>
       </p>
+      <button type="button" class="app-dialog-cancel" id="drum-hint-cancel" hidden data-i18n="cancel">Отмена</button>
     </div>
   </div>
 
@@ -487,6 +500,9 @@
       <p class="app-dialog-hint" id="app-dialog-hint">Чтобы выйти, нажмите именно эту фразу:</p>
       <p class="app-dialog-action-wrap">
         <button type="button" class="app-dialog-action" id="app-dialog-ok">Остановить и выйти</button>
+      </p>
+      <p class="app-dialog-action-wrap" id="app-dialog-secondary-wrap" hidden>
+        <button type="button" class="app-dialog-action app-dialog-secondary" id="app-dialog-secondary">Не сохранять и открыть</button>
       </p>
       <button type="button" class="app-dialog-cancel" id="app-dialog-cancel" data-i18n="cancel">Отмена</button>
     </div>

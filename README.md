@@ -1,69 +1,45 @@
-# Умный Блокнот-Метроном
+# Strum Metronome
 
-Офлайн-метроном с разбором боя и подбором аккордов. Веб-интерфейс (`web/`) и Android-обёртка (`metronome-android/`).
+A potentially legendary tool for developing your sense of rhythm and supporting your musical practice.
 
-**Лицензия:** [GNU AGPL v3](LICENSE)  
-**Репозиторий:** https://github.com/hasbeenskiy/strum-metronome
+Build harmonies, guitar parts, and drum parts — everything you need to turn a boring metronome click into a fun musical adventure.
 
-> Ключ подписи никогда не коммитится. `keystore.properties` и `*.jks` в `.gitignore`. Потеря ключа = невозможность обновить приложение в сторе.
+No account or cloud service required. Your data stays on your device.
 
----
+**Languages:** English · [Русский](README.ru.md)
 
-## Что в репозитории
+<p align="center">
+  <a href="https://hasbeenskiy.github.io/strum-metronome/?lang=en" style="display:inline-block">
+    <img src="docs/images/gallery-button-en.svg" alt="Open gallery" width="320">
+  </a>
+</p>
 
-| Папка / файл | Что это |
-|---|---|
-| `web/` | Интерфейс: HTML, CSS, JS, данные аккордов |
-| `metronome-android/` | Android-проект (Gradle, Java, ресурсы) |
-| `bats/` | Скрипт сборки ProRes-overlay (FFmpeg скачивается сам) |
-| `КАК_СОБРАТЬ_APK_WINDOWS.txt` | Сборка релизного APK на Windows |
-| `LICENSE` | GNU Affero General Public License v3.0 |
+## Features
 
-Всё остальное (архивы, wav, локальные гайды, утилиты) в git не входит.
+- **Metronome** — tempo changes from bar to bar, customizable accents on weak beats, and bars without a click.
+- **Rhythm** — tap along to your favorite songs, and the app shows when to strum down or up.
+- **Chords** — 3,600 chord shapes, with the option to add your own.
+- **Tunings and Capo** — 8 tunings and a virtual capo.
+- **Sounds** — guitar accompaniment with volume control and a drum-part builder.
+- **Saved Charts** — 7 slots for your own song breakdowns.
+- **Export** — audio, strumming pattern cards, and videos with a transparency mask and fun effects.
 
----
+## Download
 
-## Веб (браузер)
+**Web**
 
-```powershell
-python -m http.server 5173 --directory web
-```
+[Open the app in the browser](https://hasbeenskiy.github.io/strum-metronome/)
 
-Открыть http://127.0.0.1:5173/
+**Android**
 
-### GitHub Pages
+[Download the APK](https://github.com/hasbeenskiy/strum-metronome/releases)
 
-В настройках репозитория: **Pages → Deploy from a branch → Folder `/web`**.  
-Все пути к ассетам относительные — приложение работает и в корне Pages, и в подпапке.
+**iPhone**
 
----
+Open the web version in Safari: Share → Add to Home Screen → turn on Open as Web App → Add. The site icon appears on the Home Screen.
 
-## Сборка APK
+## License
 
-Полная инструкция: **[КАК_СОБРАТЬ_APK_WINDOWS.txt](КАК_СОБРАТЬ_APK_WINDOWS.txt)**.
+GNU Affero General Public License v3.0 (AGPL-3.0).
 
-Коротко:
-
-```powershell
-.\metronome-android\sync-web-assets.ps1
-Set-Location metronome-android
-.\gradlew.bat assembleRelease
-```
-
-**Требования:** JDK 17 (`JAVA_HOME`), Android SDK, `local.properties` с `sdk.dir`.
-
----
-
-## Overlay после экспорта видео (Windows)
-
-Перетащите файл `*-color_*.mp4` на `bats\make-overlay.bat`.  
-Если `ffmpeg.exe` нет рядом и не в PATH — скрипт скачает сборку с gyan.dev.
-
----
-
-## Первый запуск на новой машине
-
-1. JDK 17 + `JAVA_HOME`
-2. Android SDK
-3. `metronome-android\local.properties` → `sdk.dir=...`
-4. Ключ подписи — см. гайд по сборке APK
+The full license text is in [LICENSE](LICENSE).

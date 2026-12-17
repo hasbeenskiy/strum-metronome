@@ -54,7 +54,7 @@ if (Test-Path (Join-Path $web "audio")) {
   New-Item -ItemType Directory -Force -Path (Join-Path $www "audio") | Out-Null
   Copy-Item (Join-Path $web "audio\*") (Join-Path $www "audio") -Force -Recurse
 }
-foreach ($name in @("favicon.svg", "favicon.png", "favicon.ico")) {
+foreach ($name in @("favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png")) {
   $src = Join-Path $web $name
   if (Test-Path $src) {
     Copy-Item $src (Join-Path $www $name) -Force

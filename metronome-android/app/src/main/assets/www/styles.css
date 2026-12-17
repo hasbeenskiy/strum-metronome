@@ -1,4 +1,5 @@
 :root {
+  color-scheme: only light;
   --bg: #e9eee9;
   --bg-deep: #dfe6df;
   --ink: #141816;
@@ -610,39 +611,105 @@ main {
   z-index: 60;
 }
 .tap-rhythm-side {
+  /* Border-box after cascade fix; measured Outfit @16px root (ceil max RU/EN). */
+  --tap-button-width: 202px;
+  --tap-toggle-music-width: 179px;
+  --tap-toggle-onebar-width: 119px;
   pointer-events: auto;
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
-  height: 34px;
+  height: auto;
   min-height: 34px;
-  max-height: 34px;
+  max-height: none;
   display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: flex-start;
-  gap: 8px;
-  padding: 2px 8px;
+  gap: 4px;
+  padding: 2px 4px 4px 2px;
   border-radius: 10px;
   background: var(--surface-solid);
   box-shadow: 0 4px 16px rgba(20, 24, 22, 0.12);
   z-index: 2;
   overflow: hidden;
+  box-sizing: border-box;
 }
-.tap-rhythm-side .hint {
-  flex: 1 1 auto;
+#panel-rhythm .tap-rhythm-controls {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 30px;
   min-width: 0;
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.68rem;
+  width: 100%;
+  box-sizing: border-box;
 }
-.tap-rhythm-side .toggle {
+#panel-rhythm .tap-rhythm-controls #pattern-tap-rhythm {
+  box-sizing: border-box;
+  width: var(--tap-button-width);
+  min-width: var(--tap-button-width);
+  max-width: var(--tap-button-width);
+  flex: 0 0 var(--tap-button-width);
+  flex-shrink: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
+}
+/* Beat .toggle (later, same specificity) via #panel-rhythm */
+#panel-rhythm .tap-rhythm-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  margin: 0;
+  /* vertical pad preserved for hit area */
+  padding: 3px 6px 3px 4px;
+  border-radius: 8px;
+  border: 0;
+  font-weight: 600;
+  font-size: 0.68rem;
+  background: #eef2ef;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#panel-rhythm .tap-rhythm-toggle[for="tap-with-music"] {
+  flex: 0 0 var(--tap-toggle-music-width);
+  width: var(--tap-toggle-music-width);
+  box-sizing: border-box;
+}
+#panel-rhythm .tap-rhythm-toggle[for="tap-one-bar"] {
+  flex: 0 0 var(--tap-toggle-onebar-width);
+  width: var(--tap-toggle-onebar-width);
+  box-sizing: border-box;
+}
+#panel-rhythm .tap-rhythm-toggle span {
   flex: 0 0 auto;
   white-space: nowrap;
+  text-align: left;
+  line-height: 1.1;
+  overflow: visible;
+}
+#panel-rhythm .tap-rhythm-side .hint {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  font-size: 0.68rem;
+  white-space: normal;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+#panel-rhythm .tap-rhythm-side .hint[hidden] {
+  display: none !important;
 }
 /* Аппликатура остаётся на месте (мишень уехала к большому пальцу) */
 #panel-metro.has-rhythm-tab #pattern-actions {
@@ -1157,6 +1224,7 @@ main {
 .btn-play {
   min-height: 38px;
   font-size: 0.9rem;
+  font-weight: 700;
   background: var(--ink);
 }
 
@@ -1347,7 +1415,7 @@ main {
 }
 
 .german-notation-toggle {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .german-notation-label {
@@ -2189,6 +2257,15 @@ main {
   opacity: 0.65;
 }
 
+.app-dialog-secondary {
+  font-weight: 650;
+  text-decoration-thickness: 1px;
+}
+
+#app-dialog-secondary-wrap[hidden] {
+  display: none;
+}
+
 .drum-hint-check {
   display: flex;
   align-items: center;
@@ -2296,6 +2373,21 @@ main {
 #fingering-editor #fingering-close {
   flex: 0 0 auto;
   align-self: flex-start;
+}
+
+#fingering-editor .fingering-audition {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .fingering-edit-diag {
@@ -2752,6 +2844,8 @@ main {
   margin: 0;
   text-align: center;
   font-size: 0.68rem;
+  /* Optical nudge: ▶/■ on the button pulls the label right of true center */
+  padding-left: 0.35em;
 }
 .tap-overlay-inner {
   border: 2px solid #c4b08a;
@@ -2995,6 +3089,7 @@ main {
 #panel-metro .toggles-4 {
   grid-template-columns: 1fr 1fr;
   gap: 4px;
+  justify-items: stretch;
 }
 
 #panel-metro .toggle {
@@ -3004,9 +3099,72 @@ main {
   gap: 4px;
 }
 
+#panel-metro .toggles-4 > .toggle:not(.master-volume) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#panel-metro .toggles-4 > .toggle:not(.master-volume) > input[type="checkbox"] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  margin: 0;
+}
+
 #panel-metro .toggle input {
   width: 28px;
   height: 16px;
+  flex: 0 0 28px;
+}
+
+/* After metro .toggle rules: win label+checkbox inside rhythm (2 IDs > #panel-metro .toggle) */
+#panel-metro #panel-rhythm .tap-rhythm-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 3px 6px 3px 4px;
+  border-radius: 8px;
+  border: 0;
+  font-weight: 600;
+  font-size: 0.68rem;
+  background: #eef2ef;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#panel-metro #panel-rhythm .tap-rhythm-toggle[for="tap-with-music"] {
+  flex: 0 0 var(--tap-toggle-music-width);
+  width: var(--tap-toggle-music-width);
+  box-sizing: border-box;
+}
+#panel-metro #panel-rhythm .tap-rhythm-toggle[for="tap-one-bar"] {
+  flex: 0 0 var(--tap-toggle-onebar-width);
+  width: var(--tap-toggle-onebar-width);
+  box-sizing: border-box;
+}
+#panel-metro #panel-rhythm .tap-rhythm-toggle span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  text-align: left;
+  line-height: 1.1;
+  overflow: visible;
+}
+#panel-metro #panel-rhythm .tap-rhythm-toggle input[type="checkbox"] {
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  box-sizing: border-box;
+  accent-color: var(--accent);
 }
 
 .master-volume {
@@ -3051,22 +3209,6 @@ main {
   background: #8a9296;
 }
 
-#panel-rhythm .tap-with-music {
-  margin: 0;
-  padding: 2px 6px;
-  font-size: 0.68rem;
-  align-items: center;
-  gap: 4px;
-  background: #eef2ef;
-}
-#panel-rhythm .tap-with-music span {
-  white-space: nowrap;
-  text-align: left;
-  line-height: 1.1;
-  max-width: 11rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 #panel-metro .btn-play {
   min-height: 34px;

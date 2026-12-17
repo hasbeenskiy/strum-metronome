@@ -197,7 +197,8 @@ export function diagramLayout(W, H, fingering, opts = {}) {
     : 0;
   const marksExtra = Math.max(0, Number(opts.marksExtra) || 0);
   // Шапка o/× всегда одной высоты, даже если все струны зажаты.
-  let marksH = 22 + marksExtra;
+  // editorMarks — только ручной редактор: крупнее ○/×, лишнее берётся у сетки ладов.
+  let marksH = 22 + marksExtra + (opts.editorMarks ? 14 : 0);
   // Крупная схема ролика: кружок ○ и точка не должны упираться в порожек и край кадра.
   let nutGap = 0;
   if (opts.balancedMarks) {
@@ -306,12 +307,16 @@ export function paintChordDiagram(ctx, fingering, W, H, opts = {}) {
   // ○ / × над порожком. На крупной схеме шаринга потолок 7.5 px делал
   // открытые струны крошечными рядом с точками зажатых.
   const cell = Math.min(cellW, cellH);
-  const markR = opts.balancedMarks
-    ? cell * 0.2
-    : Math.max(3.85, Math.min(cellW * 0.3, 7.5));
-  const markFs = opts.balancedMarks
-    ? Math.round(cell * 0.42)
-    : Math.max(11, Math.min(Math.round(cellW * 0.55), 18));
+  const markR = opts.editorMarks
+    ? Math.max(5.8, Math.min(cellW * 0.45, 11.25))
+    : opts.balancedMarks
+      ? cell * 0.2
+      : Math.max(3.85, Math.min(cellW * 0.3, 7.5));
+  const markFs = opts.editorMarks
+    ? Math.max(16, Math.min(Math.round(cellW * 0.82), 27))
+    : opts.balancedMarks
+      ? Math.round(cell * 0.42)
+      : Math.max(11, Math.min(Math.round(cellW * 0.55), 18));
   // ○ выше порожка, с зазором: иначе нулевая линия срезает низ кружка.
   const marksY = nutGap > 0
     ? top - nutGap - markR
